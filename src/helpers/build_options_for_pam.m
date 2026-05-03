@@ -31,10 +31,10 @@ vs.butenko_probabilistic_parameter = 'Fiber Diameter';
 vs.butenko_parameter_limits        = [2.0 10.0];
 vs.butenko_N_samples               = 9;
 vs.butenko_sampling_distribution   = 'Equidistant';
-% PLIC_Sahin2026: 10 segments x 2 sides = 20 tracts. Training defaults are
-% 15 mm axon length and 10 um fiberDiameter (latter is overwritten per
+% PLIC_Sahin2026: 10 segments x 2 sides = 20 tracts. Training-time defaults
+% were 20 mm axon length and 10 um fiberDiameter (latter is overwritten per
 % sample by ea_updatePAM_parameter when prob_PAM is on).
-vs.butenko_axonLength    = 15 * ones(20, 1);
+vs.butenko_axonLength    = 20 * ones(20, 1);
 vs.butenko_fiberDiameter = 10 * ones(20, 1);
 options.prefs.machine.vatsettings = vs;
 end

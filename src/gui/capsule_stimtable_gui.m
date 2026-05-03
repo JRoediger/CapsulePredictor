@@ -135,6 +135,15 @@ fig.UserData.status = status;
             'Message', sprintf('Preparing... (%d row(s) to process)', numel(toRun)), ...
             'Cancelable', 'on', 'Indeterminate', 'off', 'Value', 0);
 
+        % Snapshot the figure population BEFORE the run so we can close any
+        % new figures Lead-DBS / OSS-DBS opens during the pipeline. Hiding
+        % via DefaultFigureVisible='off' prevents most pop-ups; the post-run
+        % cleanup catches anything that bypassed it (Lead-DBS sometimes
+        % calls set(fig,'Visible','on') explicitly).
+        preFigs       = findall(0, 'Type', 'figure');
+        savedDefVis   = get(0, 'DefaultFigureVisible');
+        set(0, 'DefaultFigureVisible', 'off');
+
         try
             options = build_options_for_pam(patientDir);
             % This file is in <toolbox>/src/gui/. Repo root is two levels up.
@@ -142,9 +151,18 @@ fig.UserData.status = status;
             modelFile = fullfile(repoRoot, 'reference_data', 'trained_model.mat');
             model = load(modelFile);
 
+            verbose = logical(fig.UserData.verboseChk.Value);
+            fprintf('\n==================================================================\n');
+            fprintf(' CapsulePredictor: starting batch — %d row(s) to process\n', numel(toRun));
+            if ~verbose
+                fprintf(' (Tick "Verbose output" before Run for full OSS-DBS log.)\n');
+            end
+            fprintf('==================================================================\n');
+
             for ii = 1:numel(toRun)
                 if progDlg.CancelRequested
                     fig.UserData.status.Text = 'Cancelled by user.';
+                    fprintf('\n[Cancelled by user before row %d]\n', toRun(ii));
                     break
                 end
                 rIdx = toRun(ii);
@@ -157,22 +175,17 @@ fig.UserData.status = status;
                 fig.UserData.status.Text = sprintf( ...
                     'Running row %d/%d (%s)...', rIdx, nTotal, rowDesc);
 
+                fprintf('\n[Setting %d of %d]  row %d  %s  (label: %s)\n', ...
+                    ii, numel(toRun), rIdx, rowDesc, ...
+                    sprintf('CapsulePredictor_row_%03d_*', rIdx));
+
                 stimLabel = sprintf('CapsulePredictor_row_%03d_%s', ...
                     rIdx, datestr(now,'yyyymmddHHMMSS'));
 
                 row = T(rIdx, :);
                 t0 = tic;
-                if fig.UserData.verboseChk.Value
-                    % Verbose: let the OSS-DBS / Lead-DBS log stream to the
-                    % MATLAB Command Window as usual.
-                    [prob, lo, up, wPAM] = run_capsule_pipeline( ...
-                        row, stimLabel, patientDir, options, model);
-                else
-                    % Default: swallow the chatter so the Command Window
-                    % only shows the per-row status the GUI prints itself.
-                    [~, prob, lo, up, wPAM] = evalc(['run_capsule_pipeline(' ...
-                        'row, stimLabel, patientDir, options, model)']);
-                end
+                [prob, lo, up, wPAM] = run_capsule_pipeline( ...
+                    row, stimLabel, patientDir, options, model, verbose);
                 elapsed = toc(t0);
 
                 T.PredictedProb(rIdx) = prob;
@@ -186,16 +199,38 @@ fig.UserData.status = status;
 
                 fig.UserData.tbl.Data = T;
                 saveTable();   % uses fig.UserData.tbl.Data as ground truth
-                fig.UserData.status.Text = sprintf( ...
+                summaryMsg = sprintf( ...
                     'Row %d done in %.1f min — P(motor SE) = %.3f, 95%% CI [%.3f, %.3f].', ...
                     rIdx, elapsed/60, prob, lo, up);
+                fig.UserData.status.Text = summaryMsg;
+                fprintf('   --> %s\n', summaryMsg);
             end
 
             progDlg.Value = 1;
             progDlg.Message = 'All rows complete.';
+            fprintf('\nBatch complete.\n==================================================================\n');
         catch ME
             uialert(fig, sprintf('Pipeline error: %s', ME.message), 'Error');
             fig.UserData.status.Text = ['Error: ', ME.message];
+        end
+        % Restore the figure-visibility default and close anything that
+        % popped up during the run (excluding our own GUI windows).
+        set(0, 'DefaultFigureVisible', savedDefVis);
+        try
+            allFigs = findall(0, 'Type', 'figure');
+            newFigs = setdiff(allFigs, preFigs);
+            % Never delete our own GUI window or the progress dialog's host.
+            ourOwn = [fig];
+            try; ourOwn(end+1) = ancestor(progDlg, 'figure'); catch; end %#ok<NOSEMI>
+            newFigs = setdiff(newFigs, ourOwn);
+            if ~isempty(newFigs)
+                fprintf('Closing %d figure(s) opened by OSS-DBS during the run.\n', ...
+                    numel(newFigs));
+                delete(newFigs);
+            end
+        catch cleanupErr
+            warning('CapsulePredictor:figCleanup', ...
+                'Could not auto-close OSS-DBS figures: %s', cleanupErr.message);
         end
         % Belt-and-suspenders final save: covers cancel, error, and any
         % bookkeeping changes the per-row save might have missed.
