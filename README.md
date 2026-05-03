@@ -61,11 +61,10 @@ and persist across sessions.
 ## Installation
 
 1. Clone or copy this repository to any local path.
-2. Copy the `PLIC_Sahin2026` connectome folder to
-   `<leaddbs>/connectomes/dMRI_MultiTract/PLIC_Sahin2026/`. (You'll need to
-   request this connectome from the maintainer if you don't already have it
-   — it is not bundled in the repo because of size.)
-3. Start MATLAB, `cd` into the cloned folder, then run:
+2. Make sure Lead-DBS is on your MATLAB path. The first call to
+   `capsulePredictor` automatically copies the bundled `PLIC_Sahin2026`
+   connectome into `<leaddbs>/connectomes/dMRI_MultiTract/PLIC_Sahin2026/`.
+3. `cd` into the cloned folder, then run:
    ```matlab
    setupPath
    ```
@@ -145,6 +144,9 @@ CapsulePredictor/
 ├── reference_data/
 │   ├── trained_model.mat            # frozen GLME, PCA, calibration
 │   └── FirminLilacHistogram.mat     # axon-diameter histogram
+├── connectome/
+│   └── PLIC_Sahin2026/              # 20 segment .mat files (~10 MB);
+│                                    # auto-copied into Lead-DBS on first run
 └── src/
     ├── capsulePredictor.m           # public entry
     ├── extract_plic_activations.m   # JSON -> wPAM

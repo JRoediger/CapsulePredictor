@@ -45,6 +45,11 @@ addpath(here);
 addpath(fullfile(here, 'helpers'));
 addpath(fullfile(here, 'gui'));
 
+% First-run install: copy the bundled PLIC_Sahin2026 connectome into
+% Lead-DBS's dMRI_MultiTract folder so OSS-DBS can pick it up. No-op on
+% subsequent launches.
+ensure_connectome_installed();
+
 % Validate patient folder + load reconstruction for contact count.
 recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
 if isempty(recoFiles)
