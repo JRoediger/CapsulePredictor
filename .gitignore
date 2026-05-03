@@ -1,0 +1,21 @@
+# Local Claude Code state — do not share
+.claude/
+
+# Developer scratch + smoke-test scaffolding (kept local; not part of the
+# user-facing toolbox)
+tools/
+
+# MATLAB
+*.asv
+*.autosave
+slprj/
+codegen/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Patient-specific outputs that may end up here by accident
+StimTable.mat
+*.swp
