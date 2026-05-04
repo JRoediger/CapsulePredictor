@@ -28,7 +28,7 @@ cd <path-to-CapsulePredictor>
 setupPath
 
 % open the GUI by running
-capsulePredictor.mat
+capsulePredictor
 ```
 
 Pick a Lead-DBS BIDS subject derivative folder, click **Add Row**, fill in
@@ -59,7 +59,7 @@ typical workstation. Results land in
 ## Installation
 
 1. Clone or copy this repository to any local path.
-2. Make sure Lead-DBS is on your MATLAB path. The first call to
+2. Make sure Lead-DBS v3 (develop) is on your MATLAB path. The first call to
    `capsulePredictor` automatically copies the bundled `PLIC_Sahin2026`
    connectome into `<leaddbs>/connectomes/dMRI_MultiTract/PLIC_Sahin2026/`.
 3. `cd` into the cloned folder, then run:
@@ -164,7 +164,7 @@ CapsulePredictor/
 ## Reporting issues
 
 This is a closed-cohort beta. Please report bugs, unexpected predictions,
-or surprising GUI behaviour directly to the maintainer with:
+or surprising GUI behaviour directly to the maintainer (jan.roediger@charite.de) with:
 
 - the patient sub-folder name (`sub-XYZ`)
 - the StimTable row that failed (paste it from MATLAB or attach
