@@ -15,7 +15,7 @@ MATLAB add-on for [Lead-DBS](https://www.lead-dbs.org) that estimates the
 probability of a postoperative motor (capsule) side-effect for a chosen DBS
 stimulation setting. The pipeline runs OSS-DBS probabilistic PAM headlessly,
 extracts per-segment internal-capsule activation, and applies the frozen
-GLME model from Roediger et al. 2026 to return a probability with a 95 %
+GLM model from Roediger et al. 2026 to return a probability with a 95 %
 confidence interval.
 
 ## Quickstart
@@ -163,7 +163,7 @@ CapsulePredictor/
 
 ## Reporting issues
 
-This is a closed-cohort beta. Please report bugs, unexpected predictions,
+Please report bugs, unexpected predictions,
 or surprising GUI behaviour directly to the maintainer (jan.roediger@charite.de) with:
 
 - the patient sub-folder name (`sub-XYZ`)
