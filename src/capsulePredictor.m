@@ -61,6 +61,7 @@ ensure_connectome_installed();
 
 % Validate patient folder + load reconstruction for contact count.
 recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
+recoFiles = recoFiles(~startsWith({recoFiles.name}, '.'));
 if isempty(recoFiles)
     error('capsulePredictor:no_recon', ...
         'No reconstruction file in %s/reconstruction/', patientDir);
