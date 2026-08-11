@@ -33,7 +33,7 @@ SEG_ROMAN_LIST = {'VII', 'V', 'I'};
 % folder, not CapsulePredictor -- resolve defensively so callers (e.g.
 % stimfit_main.m) don't need to know about this cross-project dependency.
 if exist('create_merged_tract_connectome', 'file') ~= 2
-    addpath('F:\IC-PAM\CapsPAM\scripts');
+    addpath(fullfile(capspam_root(), 'scripts'));
 end
 [connName, mergeBoundaries] = create_merged_tract_connectome(SEG_ROMAN_LIST, CFG_LABEL);
 % create_merged_tract_connectome merges in the given list order, so

@@ -29,7 +29,7 @@ CFG_LABEL = 'full_merged';
 SEG_ROMAN_LIST = {'I','II','III','IV','V','VI','VII','VIII','IX','X'};
 
 if exist('create_merged_tract_connectome', 'file') ~= 2
-    addpath('F:\IC-PAM\CapsPAM\scripts');
+    addpath(fullfile(capspam_root(), 'scripts'));
 end
 [connName, mergeBoundaries] = create_merged_tract_connectome(SEG_ROMAN_LIST, CFG_LABEL);
 boundaries = mergeBoundaries;

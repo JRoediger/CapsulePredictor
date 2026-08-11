@@ -69,24 +69,68 @@ if ~isfolder(worktreeRoot)
 end
 
 % Verify (and self-heal) integrity: exact pinned commit, no local edits.
+% Compiled platform-specific MEX binaries (*.mexa64, *.mexmaci64, ...) are
+% EXCLUDED from this check: each platform must compile its own from the
+% pinned .c source, so they will always differ from whatever single
+% snapshot got committed (typically Windows .mexw64, from the original
+% workstation) -- treating that as "drift" caused every fresh compile to
+% get wiped by the very next verify call, forcing Lead-DBS's own on-the-fly
+% recompile-or-warn fallback (ea_write_vta_nii.m) to run every time, which
+% isn't guaranteed to succeed in every calling context. See
+% project_stimfit_linux_workstation_inventory memory, 2026-08-10.
+MEX_PATTERN = '\.mex\w*$';
 [~, headOut]   = system(sprintf('git -C "%s" rev-parse HEAD', worktreeRoot));
-[~, statusOut] = system(sprintf('git -C "%s" status --porcelain', worktreeRoot));
-headOut   = strtrim(headOut);
-statusOut = strtrim(statusOut);
-driftDetected = ~strcmpi(headOut, PINNED_COMMIT) || ~isempty(statusOut);
+[~, rawStatus] = system(sprintf('git -C "%s" status --porcelain', worktreeRoot));
+headOut = strtrim(headOut);
+
+statusLines = strsplit(strtrim(rawStatus), newline);
+statusLines = statusLines(~cellfun(@isempty, statusLines));
+isMexLine = cellfun(@(l) ~isempty(regexp(l, MEX_PATTERN, 'once')), statusLines);
+realDriftLines = statusLines(~isMexLine);
+
+driftDetected = ~strcmpi(headOut, PINNED_COMMIT) || ~isempty(realDriftLines);
 
 if driftDetected
-    if isempty(statusOut)
-        statusDesc = '(clean, but wrong commit)';
+    if isempty(realDriftLines)
+        statusDesc = '(clean aside from platform MEX binaries, but wrong commit)';
     else
-        statusDesc = statusOut;
+        statusDesc = strjoin(realDriftLines, newline);
     end
     warning('ensure_stimfit_leaddbs_worktree:drift_detected', ...
         ['Pinned Lead-DBS worktree at %s has drifted from the expected ' ...
          'commit %s (found HEAD=%s). Status:\n%s\nResetting it back into place.'], ...
         worktreeRoot, PINNED_COMMIT, headOut, statusDesc);
+
+    % Preserve any already-compiled MEX binaries across the reset -- they
+    % are legitimate per-platform build artifacts, not drift, and losing
+    % them here would force an unnecessary recompile on the very next call.
+    [~, mexListRaw] = system(sprintf( ...
+        'find "%s" -type f -regex ".*\\.mex[a-zA-Z0-9]*"', worktreeRoot));
+    mexFiles = strsplit(strtrim(mexListRaw), newline);
+    mexFiles = mexFiles(~cellfun(@isempty, mexFiles));
+    mexBackupDir = tempname;
+    for i = 1:numel(mexFiles)
+        relPath = erase(mexFiles{i}, [worktreeRoot, filesep]);
+        backupPath = fullfile(mexBackupDir, relPath);
+        if ~isfolder(fileparts(backupPath))
+            mkdir(fileparts(backupPath));
+        end
+        copyfile(mexFiles{i}, backupPath);
+    end
+
     system(sprintf('git -C "%s" reset --hard %s', worktreeRoot, PINNED_COMMIT));
     system(sprintf('git -C "%s" clean -fd', worktreeRoot));
+
+    for i = 1:numel(mexFiles)
+        relPath = erase(mexFiles{i}, [worktreeRoot, filesep]);
+        backupPath = fullfile(mexBackupDir, relPath);
+        if isfile(backupPath)
+            copyfile(backupPath, mexFiles{i});
+        end
+    end
+    if isfolder(mexBackupDir)
+        rmdir(mexBackupDir, 's');
+    end
 end
 
 % Sync runtime/gitignored data (templates, connectomes, atlases, electrode
@@ -105,9 +149,15 @@ end
 ignoredFiles = strsplit(strtrim(ignoredList), newline);
 ignoredFiles = ignoredFiles(~cellfun(@isempty, ignoredFiles));
 
-linkScriptPath = [tempname, '.bat'];
-fid = fopen(linkScriptPath, 'w');
-fprintf(fid, '@echo off\n');
+if ispc
+    linkScriptPath = [tempname, '.bat'];
+    fid = fopen(linkScriptPath, 'w');
+    fprintf(fid, '@echo off\n');
+else
+    linkScriptPath = [tempname, '.sh'];
+    fid = fopen(linkScriptPath, 'w');
+    fprintf(fid, '#!/bin/sh\n');
+end
 nLinked = 0;
 for i = 1:numel(ignoredFiles)
     relPath = strrep(ignoredFiles{i}, '/', filesep);
@@ -118,7 +168,16 @@ for i = 1:numel(ignoredFiles)
         if ~isfolder(dstDir)
             mkdir(dstDir);
         end
-        fprintf(fid, 'mklink /H "%s" "%s" >nul\n', dstPath, srcPath);
+        if ispc
+            fprintf(fid, 'mklink /H "%s" "%s" >nul\n', dstPath, srcPath);
+        else
+            % Symlink, not hard link: worktreeRoot (~/.leaddbs/...) and
+            % liveRoot (wherever the live install sits) aren't guaranteed
+            % to be on the same filesystem/device, and hard links can't
+            % cross that boundary (EXDEV) -- a symlink has no such
+            % restriction and still avoids duplicating the ~35GB of data.
+            fprintf(fid, 'ln -sf "%s" "%s"\n', srcPath, dstPath);
+        end
         nLinked = nLinked + 1;
     end
 end
@@ -126,7 +185,11 @@ fclose(fid);
 
 if nLinked > 0
     fprintf('Hard-linking %d gitignored data file(s) into pinned worktree (one-time)...\n', nLinked);
-    system(['"', linkScriptPath, '"']);
+    if ispc
+        system(['"', linkScriptPath, '"']);
+    else
+        system(['sh "', linkScriptPath, '"']);
+    end
 end
 delete(linkScriptPath);
 
