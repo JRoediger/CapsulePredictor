@@ -28,9 +28,8 @@ function [options, boundaries, cfgLabel] = build_options_for_pam_merged_full(pat
 CFG_LABEL = 'full_merged';
 SEG_ROMAN_LIST = {'I','II','III','IV','V','VI','VII','VIII','IX','X'};
 
-if exist('create_merged_tract_connectome', 'file') ~= 2
-    addpath(fullfile(capspam_root(), 'scripts'));
-end
+% create_merged_tract_connectome.m is a sibling in src/helpers (moved here
+% from CapsPAM), so it is already on the path wherever this function is.
 [connName, mergeBoundaries] = create_merged_tract_connectome(SEG_ROMAN_LIST, CFG_LABEL);
 boundaries = mergeBoundaries;
 cfgLabel   = CFG_LABEL;

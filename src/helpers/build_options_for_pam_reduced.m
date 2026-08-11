@@ -29,12 +29,9 @@ CFG_LABEL  = 'reduced_IVVII';
 % must be called with boundaries in this same order.
 SEG_ROMAN_LIST = {'VII', 'V', 'I'};
 
-% create_merged_tract_connectome.m lives in CapsPAM's research-scripts
-% folder, not CapsulePredictor -- resolve defensively so callers (e.g.
-% stimfit_main.m) don't need to know about this cross-project dependency.
-if exist('create_merged_tract_connectome', 'file') ~= 2
-    addpath(fullfile(capspam_root(), 'scripts'));
-end
+% create_merged_tract_connectome.m is a sibling in src/helpers (moved here
+% from CapsPAM's research-scripts folder), so it is already on the path
+% wherever this function is -- no cross-repo resolution needed.
 [connName, mergeBoundaries] = create_merged_tract_connectome(SEG_ROMAN_LIST, CFG_LABEL);
 % create_merged_tract_connectome merges in the given list order, so
 % mergeBoundaries is already [VII, V, I] -- reuse directly.
