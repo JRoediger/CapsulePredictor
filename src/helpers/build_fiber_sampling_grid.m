@@ -1,4 +1,4 @@
-function [fiberCoords, fiberID_all] = build_fiber_sampling_grid(patientfolder, side, spacingMM, distThreshMM)
+function [fiberCoords, fiberID_all] = build_fiber_sampling_grid(patientfolder, side, spacingMM, distThreshMM, layout)
 % BUILD_FIBER_SAMPLING_GRID  Canonical, contact/candidate-independent
 % sampling points along each fiber of the reduced-tract merged connectome.
 %
@@ -31,6 +31,9 @@ function [fiberCoords, fiberID_all] = build_fiber_sampling_grid(patientfolder, s
 %                   points along each fiber; default 0.1mm
 %   distThreshMM  - (optional) keep only points within this Euclidean
 %                   distance of any contact; default 10mm
+%   layout        - (optional) StimFit's sf.io.layout struct for this patient;
+%                   layout.tractsFile{side} is the native tract file. Empty
+%                   (default): <patientfolder>/StimFit/native/tract_coords_native_<side>.mat
 %
 % Outputs
 %   fiberCoords - (N x 3) native mm coordinates, N = sum of retained
@@ -41,6 +44,7 @@ function [fiberCoords, fiberID_all] = build_fiber_sampling_grid(patientfolder, s
 
 if nargin < 3 || isempty(spacingMM), spacingMM = 0.1; end
 if nargin < 4 || isempty(distThreshMM), distThreshMM = 10; end
+if nargin < 5, layout = []; end
 
 sideStr = {'right','left'};
 sideTag = sideStr{side};
@@ -58,7 +62,11 @@ contactCoords = reconst.reco.native.coords_mm{1,side};   % (nconts x 3)
 % Raw, contact-independent tractography streamline geometry, already
 % warped to native space and cached by stimfit_main.m's model-warp step
 % (analogous to grid_native_<side>.mat) -- see warp_tracts_to_native.m.
-pth_tracts = fullfile(patientfolder,'StimFit','native',['tract_coords_native_',sideTag,'.mat']);
+if isempty(layout)
+    pth_tracts = fullfile(patientfolder,'StimFit','native',['tract_coords_native_',sideTag,'.mat']);
+else
+    pth_tracts = layout.tractsFile{side};
+end
 assert(isfile(pth_tracts), 'build_fiber_sampling_grid:noNativeTracts', ...
     'Missing native-space tract coordinates: %s -- run stimfit_main with options.PAMuseSurrogate=true first (its model-warp step builds this).', pth_tracts);
 tractData = load(pth_tracts, 'fibers_native');
