@@ -33,7 +33,8 @@ function [prob, ciLow, ciUp, wPAM] = run_capsule_pipeline(row, stimLabel, patien
 %   verbose      - true to let OSS-DBS / Lead-DBS log to the Command Window
 %                  during the long pPAM step; false (default) wraps that
 %                  single call in evalc so only this function's structured
-%                  4-step progress is shown.
+%                  4-step progress is shown, and writes what it captured to
+%                  <patient>/stimulations/native/<stimLabel>/capsule_pipeline.log.
 %
 % Outputs
 %   prob, ciLow, ciUp - probability and 95% CI bounds (each scalar)
@@ -60,13 +61,28 @@ t0 = tic;
 % Shadow the live, shared Lead-DBS install with a pinned worktree for the
 % duration of this call -- see ensure_stimfit_leaddbs_worktree.m for why.
 leaddbsPathGuard = scoped_leaddbs_worktree_path(); %#ok<NASGU>
+logPath = '';
 if verbose
     runStatus = ea_genvat_butenko(S, options);
 else
-    [~, runStatus] = evalc('ea_genvat_butenko(S, options)');
+    [ossText, runStatus] = evalc('ea_genvat_butenko(S, options)');
+    % Keep what OSS-DBS printed beside the call's own results, so a failed
+    % or doubtful run can be read afterwards.
+    logPath = fullfile(patientDir, 'stimulations', 'native', stimLabel, 'capsule_pipeline.log');
+    fid = fopen(logPath, 'w');
+    if fid >= 0
+        fwrite(fid, ossText);
+        fclose(fid);
+    else
+        logPath = '';
+    end
 end
 clear leaddbsPathGuard  % restore the live Lead-DBS path immediately after the call
-fprintf('         OSS-DBS done in %.1f min.\n', toc(t0)/60);
+if isempty(logPath)
+    fprintf('         OSS-DBS done in %.1f min.\n', toc(t0)/60);
+else
+    fprintf('         OSS-DBS done in %.1f min (its output: %s).\n', toc(t0)/60, logPath);
+end
 
 if ~runStatus(expectedIdx.(side))
     error('run_capsule_pipeline:ossdbs_failed', ...
