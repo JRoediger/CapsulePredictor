@@ -19,6 +19,16 @@ options.stimSetMode = 0;
 options.orignative  = 1;
 options.groupmode   = 0;
 
+% Use a dedicated OSS-DBS environment pinned to the SFB-ELAINE/OSS-DBSv2
+% "StimFit" branch, instead of Lead-DBS's shared 'OSS-DBSv2' environment
+% (which has no branch/commit pin and gets silently reinstalled from
+% whatever is on OSS-DBS's default branch whenever Lead-DBS bumps its
+% env_version -- a reproducibility risk for anything relying on stable
+% PAM behavior). See ensure_stimfit_ossdbs_env.m (StimFit_v2/Helpers) for
+% details; ea_prepare_ossdbs.m uses this path directly via ea_ext_env,
+% bypassing ea_conda_env/ea_checkOSSDBSInstallv2 entirely.
+options.prefs.ext_oss_env = ensure_stimfit_ossdbs_env();
+
 % Every butenko_* field below is pinned explicitly so a colleague's prior
 % Lead-DBS preferences cannot leak into the run. Values mirror the
 % training-time configuration recovered from a historical oss-dbs_parameters.mat
