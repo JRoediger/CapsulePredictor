@@ -59,7 +59,7 @@ max |Δp| = 0. Within-level order identical in 8/8 cases. Runtime ≤ 4 s per ro
 
 ### pam — runs, deviations above tolerance, causes identified
 
-Runtime 847–1072 s per row (median 925 s, 14–18 min).
+Runtime 847–1072 s per row (median 925 s, 14–18 min) with the ten-file connectome used in this run; 10–11 min with the merged pathway (section below).
 
 | Lead | Contact | mA | p engine | p paper | \|Δp\| | max \|Δfeature\| (pp) |
 |---|---|---|---|---|---|---|
@@ -186,7 +186,39 @@ them. Homogeneous conductivity is the preferred setting for that rebuild, as
 tissue segmentation differences are a suspected contributor to the residual
 field deviations.
 
+## Upstream Lead-DBS smoke test
+
+A fresh clone of `netstim/leaddbs` develop at `40a05976e25d8d91f783e6030fd491600689d7a4`
+(26 Oct 2026, "UPD: OSSv0.5.9") replaced the validated Lead-DBS on the MATLAB path
+for one session (pinned OSS-DBS environment unchanged). `check_leaddbs_compat`
+passed every static check and the dynamic environment hook, warning only that the
+commit was not yet listed. One `efield` row and one `pam` row on test lead A,
+contact 2 at 3 mA, gave probabilities and features identical to the validated
+Lead-DBS (efield p = 0.730, solve 85 s; pam p = 0.745, 15 min). The commit is
+listed in `KNOWN_GOOD` with that note.
+
+Found on the way: the bundled PLIC connectome was only installed by the GUI
+entry point, so a headless run on a Lead-DBS checkout without it produced
+"No fibers found" and no PAM result. `prepare_patient_context` now installs it
+(idempotent, no-op when present).
+
+## Merged PLIC run (default since 0.2.0)
+
+The PAM engine passes the ten PLIC segments of a hemisphere to OSS-DBS as one merged
+pathway and recovers the segments afterwards: Lead-DBS keeps the original streamline
+id next to its renumbered id in the filtered copy it saves in the run folder, and
+OSS-DBS's Axon_state files carry the renumbered id with the per-axon status, so the
+join is exact. Validation against the ten-file run (same machine, same env):
+
+| Lead | Contact | mA | ten-file p | merged p | max \|Δfeature\| | dropped segments | ten-file | merged |
+|---|---|---|---|---|---|---|---|---|
+| A | 2 | 3 | 0.7448 | 0.7448 | 0 | none | 896 s | 636 s |
+| A | 2 | 1 | 0.0033 | 0.0033 | 0 | none | 950 s | 651 s |
+| B | 2 | 1 | 0.0014 | 0.0014 | 0 | IX, X (pre-filter) | 895 s | 613 s |
+
+Features agree to the printed precision in every segment, including the two segments
+that Lead-DBS's pre-filter removes on lead B at 1 mA. The frozen self-test expectation
+(ten-file run) therefore stays valid and the self-test passes with the merged default.
+
 ## Pending
 
-* Upstream smoke test against `netstim/leaddbs` develop (one `pam` and one
-  `efield` row on lead A), recorded in `src/env/check_leaddbs_compat.m`.

@@ -10,7 +10,7 @@ function segs_native = warp_plic_segments_to_native(patientDir, side, force)
 %
 % Provenance (vendored from CapsPAM, Roediger 2026):
 %   src/mapping/warp_all_plic_segments_to_native.m  (batched warp + cache)
-%   D:\StimFit_v2\Helpers\warp_tracts_to_native.m   (ea_map_coords call)
+%   StimFit's warp_tracts_to_native.m   (ea_map_coords call)
 % The cache layout and file schema are CapsPAM's, so caches written by the
 % training pipeline are reused unchanged:
 %   <patientDir>/miscellaneous/invnorm_sahin_cst/<lh|rh>/CSTd_<k>.mat
@@ -57,7 +57,7 @@ for k = 1:10
     % Keep the connectome's own class (single). CapsPAM warped and sampled
     % the training features in single precision; promoting to double here
     % would flip the nearest voxel for the occasional fibre sitting on a .5
-    % boundary (verified on sub-<SUBJECT>: 1 of 1000 fibres per file).
+    % boundary (verified on the reference reconstruction: 1 of 1000 fibres per file).
     fib = srcs{k}.fibers(:, 1:4);
     allFibers = [allFibers; fib];                              %#ok<AGROW>
     segTag    = [segTag; repmat(k, size(fib, 1), 1)];          %#ok<AGROW>

@@ -3,7 +3,7 @@ function P = stimtable_provenance(featureSet, modelFile, envPath, ossRunFolder, 
 %
 %   P = stimtable_provenance(featureSet, modelFile, envPath, ossRunFolder, runtimeMin, fallbackHash)
 %
-% Thin wrapper around Chat 2's capsule_env_info (src/env/), which is the
+% Thin wrapper around capsule_env_info (src/env/), which is the
 % single source for FeatureSet, ToolboxVersion, ModelHash, EnvVersion,
 % LeadDBSCommit and Timestamp and also writes a provenance file into the
 % OSS-DBS run folder:

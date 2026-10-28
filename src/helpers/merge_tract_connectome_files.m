@@ -111,11 +111,11 @@ for i = 1:numel(segRomanList)
     cursor = cursor + n;
 end
 
-fibers = allFibers; %#ok<NASGU>
-idx = allIdx; %#ok<NASGU>
-fourindex = refMeta.fourindex; %#ok<NASGU>
-ea_fibformat = refMeta.ea_fibformat; %#ok<NASGU>
-mirrored = refMeta.mirrored; %#ok<NASGU>
+fibers = allFibers;
+idx = allIdx;
+fourindex = refMeta.fourindex;
+ea_fibformat = refMeta.ea_fibformat;
+mirrored = refMeta.mirrored;
 
 outDir = fileparts(outFile);
 if ~isempty(outDir) && ~isfolder(outDir)

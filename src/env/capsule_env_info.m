@@ -14,7 +14,7 @@ function info = capsule_env_info(varargin)
 %
 % ModelHash is the first 12 hex digits of SHA-256 over the model file's bytes, so a user can verify it
 % from a shell (certutil -hashfile / shasum -a 256). The compact model's metadata should carry the
-% same hash of its export (Chat 1), which makes the two cross-checkable.
+% same hash of its export, which makes the two cross-checkable.
 %
 % EnvVersion is one string, e.g. '0.2.0|ossdbs@ecd217b7|ngsolve@6.2.2601|numpy@2.4.6|neuron@8.2.7',
 % built from capsule_env_stamp.json written by ensure_capsule_ossdbs_env.

@@ -4,7 +4,7 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] – 2026-11-XX
+## [0.2.0] – 2026-10-29
 
 Resubmission version (0.1 was the pre-publication beta); 1.0.0 follows at
 publication.
@@ -22,6 +22,18 @@ out of the box; see `docs/VALIDATION.md` for the release validation.
 - PAM: segments that Lead-DBS's amplitude-dependent pre-filter sphere
   excludes before OSS-DBS runs (no `Pathway_status` file) are 0 %, as in
   the training tables, instead of an error.
+
+### Changed
+- PAM runs the ten PLIC segments of a hemisphere as ONE merged OSS-DBS
+  pathway and recovers the segments afterwards from the original streamline
+  ids (`extract_plic_activations_merged.m`); per-axon results, features and
+  probabilities are identical to the ten-file run (docs/VALIDATION.md), at
+  10–11 instead of 15 min per row. `build_options_for_pam(dir, 'Merged',
+  false)` keeps the ten-file connectome.
+- GUI: fractionated cathodic settings run without a warning; any anodic
+  contact (case fraction other than +100 %) is flagged as a bipolar setting
+  outside the trained regime and not validated. Shorter banner and runtime
+  hints.
 
 ### Added
 - Four selectable feature sets, matching the paper's ablation analysis:

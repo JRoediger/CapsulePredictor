@@ -65,16 +65,12 @@ for r = 1:height(T)
             r, T.PulseWidth_us(r)); %#ok<AGROW>
     end
 
-    if T.IPG(r) ~= 100
+    % Fractionated cathodic settings (several contacts, case +100 %) run without a warning.
+    % Any anodic contact, i.e. a case fraction other than +100 %, makes the setting bipolar.
+    if any(pct > 0) || T.IPG(r) ~= 100
         warnings{end+1} = sprintf( ...
-            'Row %d: IPG = %g%% (model trained on monopolar IPG = +100%% only).', ...
+            'Row %d: bipolar setting (anodic contact, IPG = %g%%): outside the trained regime (monopolar, IPG = +100%%) and not validated.', ...
             r, T.IPG(r)); %#ok<AGROW>
-    end
-
-    if sum(pct ~= 0) > 1
-        warnings{end+1} = sprintf( ...
-            'Row %d: %d active contacts (model trained on single-contact monopolar settings).', ...
-            r, sum(pct ~= 0)); %#ok<AGROW>
     end
 end
 end

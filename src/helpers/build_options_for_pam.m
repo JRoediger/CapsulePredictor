@@ -1,5 +1,14 @@
-function options = build_options_for_pam(patientDir)
+function options = build_options_for_pam(patientDir, varargin)
 % BUILD_OPTIONS_FOR_PAM  Headless options struct for OSS-DBS pPAM with PLIC_Sahin2026.
+%
+%   options = build_options_for_pam(patientDir)                  merged PLIC (default)
+%   options = build_options_for_pam(patientDir, 'Merged', false) ten separate segment files
+%
+% Merged (default since 0.2.0): the ten PLIC segments of one hemisphere are passed to
+% OSS-DBS as ONE pathway (create_merged_tract_connectome.m), so each diameter sample runs
+% a single NEURON pass instead of ten; the segments are recovered afterwards from the
+% original streamline ids (extract_plic_activations_merged.m). Validated against the
+% ten-file run in docs/VALIDATION.md. 'Merged', false keeps the ten-file connectome.
 %
 % Loads BIDS-derived defaults via ea_prefs + ea_getptopts, then pins the
 % butenko_* vatsettings to exactly the configuration used during training:
@@ -11,6 +20,11 @@ function options = build_options_for_pam(patientDir)
 %
 % Output
 %   options    - ready to pass to ea_genvat_butenko(S, options).
+
+ip = inputParser; ip.addParameter('Merged', true, @islogical); ip.parse(varargin{:});
+merged = ip.Results.Merged;
+SEG_ROMANS = {'I','II','III','IV','V','VI','VII','VIII','IX','X'};
+MERGED_CFG = 'full_merged';
 
 options = ea_prefs('');
 options = ea_getptopts(patientDir, options);
@@ -24,7 +38,7 @@ options.groupmode   = 0;
 % ea_prepare_ossdbs checks use_wsl and oss_bin_path BEFORE ext_oss_env, so a
 % user with WSL or a binary path configured in their own preferences would
 % otherwise never reach the pinned environment; both are overridden here in
-% memory. ea_prefs_user.m on disk is never touched. (Chat 2, 28 Oct 2026)
+% memory. ea_prefs_user.m on disk is never touched. (28 Oct 2026)
 options.prefs.ext_oss_env  = ensure_capsule_ossdbs_env();
 options.prefs.use_wsl      = false;
 options.prefs.oss_bin_path = 'None';
@@ -38,7 +52,19 @@ vs = options.prefs.machine.vatsettings;
 % --- Pathway-Activation-Modeling switches -----------------------------
 vs.butenko_calcPAM                 = 1;
 vs.butenko_calcVAT                 = 0;
-vs.butenko_connectome              = 'Multi-Tract: PLIC_Sahin2026';
+if merged
+    % one combined file per side, written next to PLIC_Sahin2026 in Lead-DBS's connectome
+    % folder (idempotent; Lead-DBS ignores connectomes/ in git)
+    ensure_connectome_installed();
+    [connName, boundaries] = create_merged_tract_connectome(SEG_ROMANS, MERGED_CFG);
+    vs.butenko_connectome          = ['Multi-Tract: ', connName];
+    options.mergedConnName         = connName;
+    options.mergedBoundaries       = boundaries;
+    nTractFiles = 2;
+else
+    vs.butenko_connectome          = 'Multi-Tract: PLIC_Sahin2026';
+    nTractFiles = 20;
+end
 vs.butenko_intersectStatus         = 'damaged';
 vs.butenko_prob_PAM                = 1;
 vs.butenko_probabilistic_parameter = 'Fiber Diameter';
@@ -50,11 +76,11 @@ vs.butenko_sampling_distribution   = 'Equidistant';
 vs.butenko_axonModel               = 'McNeal1976';
 vs.butenko_signalType              = 'Train';
 vs.butenko_biphasic                = 0;
-% PLIC_Sahin2026: 10 segments x 2 sides = 20 tracts. Training defaults
-% were 20 mm axon length and 10 um fiber diameter (latter is overwritten
-% per sample by ea_updatePAM_parameter when prob_PAM is on).
-vs.butenko_axonLength              = 20 * ones(20, 1);
-vs.butenko_fiberDiameter           = 10 * ones(20, 1);
+% One entry per tract file (20 for the ten-file connectome, 2 for the merged one).
+% Training defaults were 20 mm axon length and 10 um fiber diameter (the latter is
+% overwritten per sample by ea_updatePAM_parameter when prob_PAM is on).
+vs.butenko_axonLength              = 20 * ones(nTractFiles, 1);
+vs.butenko_fiberDiameter           = 10 * ones(nTractFiles, 1);
 
 % --- Tissue / electrode / conductivity -------------------------------
 vs.butenko_segmAlg                 = 'SPM';

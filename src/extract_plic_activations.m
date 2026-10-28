@@ -30,7 +30,7 @@ function [wPAM, segmentNames, perDiamPAM, dropped] = extract_plic_activations(re
 % ea_filterfiber_stim, Kuncel 2008 radius x 3, i.e. ~6 mm at 1 mA) before
 % OSS-DBS runs. A segment with no fibre inside that sphere is not passed to
 % OSS-DBS at all (no "Total axons in <segment>" line in Results/ossdbs.log,
-% no Pathway_status JSON). The training capture (OGER PAM_over_diams.m)
+% no Pathway_status JSON). The training capture script (PAM_over_diams.m)
 % recorded such segments as 0 % activation and the cohort tables carry those
 % zeros, so the same rule is applied here. A missing JSON for a segment that
 % OSS-DBS DID simulate (listed in ossdbs.log, or some of its samples present)

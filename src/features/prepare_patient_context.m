@@ -59,6 +59,11 @@ ctx.hasScrf = isfield(ctx.reco, 'scrf') && isfield(ctx.reco.scrf, 'coords_mm') &
 % Lead-DBS options (training-time OSS-DBS configuration; the environment
 % hook options.prefs.ext_oss_env is set inside build_options_for_pam).
 ctx.options     = build_options_for_pam(patientDir);
+% The bundled PLIC_Sahin2026 connectome must sit in <leaddbs>/connectomes for OSS-DBS to find it.
+% The GUI installs it on launch; headless callers (run_capsule_pipeline, self-test) get the same
+% idempotent no-op here. Found in the 0.2.0 upstream smoke test: a fresh Lead-DBS checkout without
+% the connectome yields "No fibers found" and no PAM result.
+ensure_connectome_installed();
 ctx.subjId      = ctx.options.subj.subjId;
 ctx.numContacts = ctx.options.elspec.numContacts;
 

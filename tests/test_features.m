@@ -162,3 +162,37 @@ delete(fullfile(d, 'ossdbs.log'));
 tc.verifyEqual(w2, [10 * (1:8), 0, 0], 'AbsTol', 1e-9);
 tc.verifyEqual(dropped2, [false(1, 8), true, true]);
 end
+
+function testMergedExtractionMatchesTenFileConvention(tc)
+% Merged run: Lead-DBS's filtered copy (data2.mat, left) maps renumbered ids to original
+% ids; Axon_state carries renumbered ids + status. Per segment: activated / survived over
+% the streamlines that survived the pre-filter; segments without survivors are 0 and dropped.
+stimDir = fullfile(tc.TestData.tmp, 'merged_stim'); connName = 'PLIC_Sahin2026_merged_test';
+resDir = fullfile(stimDir, 'OSS_sim_files_lh', 'Results'); mkdir(resDir); mkdir(fullfile(stimDir, connName));
+% 3 segments x 4 streamlines (original ids 1..12); segment 3 is dropped by the pre-filter,
+% segment 2 loses its first streamline (original id 5).
+boundaries = struct('tract', {'I','II','III'}, 'nStreamlines', {4,4,4}, 'startIdx', {1,5,9}, 'endIdx', {4,8,12});
+surv = [1 2 3 4 6 7 8];                      % original ids that survived, in order
+fib = zeros(numel(surv) * 2, 5);
+for i = 1:numel(surv), fib(2*i-1:2*i, :) = [i*[1 1]' i*[1 1]' i*[1 1]' [i; i] [surv(i); surv(i)]]; end
+S.Combined_test_left = struct('fibers', fib, 'idx', 2 * ones(numel(surv), 1));
+save(fullfile(stimDir, connName, 'data2.mat'), '-struct', 'S');
+% status per renumbered id for each of 9 samples: seg I: ids 1-4 -> [1 1 -1 0]; seg II: ids 5-7 -> [1 0 0]
+nDiam = 9;
+for d = 1:nDiam
+    st = [1 1 -1 0 1 0 0];
+    if d == 9, st(4) = 1; end                 % last sample: one more activated in segment I
+    fibers = zeros(numel(surv) * 2, 5);
+    for i = 1:numel(surv), fibers(2*i-1:2*i, :) = [i i i i st(i); i i i i st(i)]; end
+    save(fullfile(resDir, sprintf('Axon_state_Combined_test_left_%d.mat', d)), 'fibers');
+end
+[w, names, per, dropped] = extract_plic_activations_merged(stimDir, 'lh', connName, boundaries, nDiam);
+tc.verifyEqual(names, {'Seg_I','Seg_II','Seg_III'});
+tc.verifyEqual(dropped, [false false true]);
+% seg I samples 1-8: 2 activated, 1 damaged of 4 -> 50 / (0.01*75) = 66.67; sample 9: 3 of 4, 1 damaged -> 100
+tc.verifyEqual(per(1:8, 1), repmat(100 * 50 / 75, 8, 1), 'AbsTol', 1e-9);
+tc.verifyEqual(per(9, 1), 100, 'AbsTol', 1e-9);
+tc.verifyEqual(per(:, 2), repmat(100 / 3, nDiam, 1), 'AbsTol', 1e-9);   % 1 of 3 survivors, none damaged
+tc.verifyTrue(all(per(:, 3) == 0));
+tc.verifyEqual(w, apply_diameter_weighting(per, 2:10), 'AbsTol', 1e-12);
+end

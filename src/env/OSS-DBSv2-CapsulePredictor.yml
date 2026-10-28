@@ -1,5 +1,5 @@
 # Pinned OSS-DBSv2 environment, SHARED by CapsulePredictor and StimFit.
-# Keep the dependency block byte-identical to StimFit_v2/Helpers/OSS-DBSv2-StimFit.yml.
+# Keep the dependency block byte-identical to StimFit's OSS-DBSv2-StimFit.yml.
 #
 # Why a separate, pinned env: Lead-DBS's own OSS-DBSv2.yml installs OSS-DBSv2 HEAD
 # unpinned and ea_checkOSSDBSInstallv2 recreates it whenever Lead-DBS bumps

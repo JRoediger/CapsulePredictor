@@ -26,14 +26,16 @@ centres:
 
 | Feature set | Feature per PLIC segment | Simulation | Runtime per row* |
 |---|---|---|---|
-| `pam` (primary) | % activated fibres, axon-diameter weighted (OSS-DBS pathway activation modelling) | OSS-DBS FEM + axon models | ~15–20 min |
+| `pam` (primary) | % activated fibres, axon-diameter weighted (OSS-DBS pathway activation modelling) | OSS-DBS FEM + axon models | ~10–15 min |
 | `vta` | % fibres whose peak electric field is ≥ 200 V/m | OSS-DBS FEM only | ~1.5 min per contact configuration, then seconds |
 | `efield` | mean per-fibre peak electric-field magnitude [V/m] | OSS-DBS FEM only | ~1.5 min per contact configuration, then seconds |
 | `distance` | minimum Euclidean distance from the active contact to the segment [mm] | none | seconds |
 
 \* measured on the validation workstation in the 0.2.0 release validation
 (`docs/VALIDATION.md`); the E-field solve is cached per contact configuration
-and shared by `vta` and `efield`.
+and shared by `vta` and `efield`. The PAM run passes the ten PLIC segments of a
+hemisphere to OSS-DBS as one merged pathway and splits them afterwards, which
+saves the per-pathway overhead without changing any per-axon result.
 
 ## Quickstart
 
@@ -162,10 +164,11 @@ stimulation setting evaluated with one feature set:
   recomputed on the next Run.
 - **Verbose output** shows the full OSS-DBS / Lead-DBS console log.
 
-Settings outside the trained regime (pulse width ≠ 60 µs, case fraction ≠
-+100 %, more than one active contact, amplitude > 7 mA) trigger a warning
-dialog before the run: the model still runs, but the predictions are
-extrapolations.
+Settings outside the trained regime (pulse width ≠ 60 µs, bipolar settings
+with an anodic contact, i.e. case fraction ≠ +100 %, amplitude > 7 mA) trigger
+a warning dialog before the run: the model still runs, but the predictions are
+extrapolations and bipolar settings are not validated. Fractionated cathodic
+settings over several contacts (case +100 %) run without a warning.
 
 ### StimTable columns
 
@@ -251,7 +254,9 @@ deleted at any time (it is rebuilt on demand).
   surgical planning coordinates are not supported in this release.
 - **Trained regime.** Monopolar stimulation, one active contact, pulse width
   60 µs, case fraction +100 %, amplitudes 0.5–7 mA. Other settings are
-  extrapolations and are flagged before the run.
+  extrapolations; bipolar settings, pulse widths other than 60 µs and
+  amplitudes above 7 mA are flagged before the run, fractionated cathodic
+  settings are not.
 - **Normative anatomy.** The PLIC is a normative tract warped into patient
   space; residual normalisation error propagates into the features.
 - **No external validation.** The model was developed and internally
@@ -323,7 +328,7 @@ CapsulePredictor/
 ├── tests/                           # unit tests and self-test expected outputs
 └── src/
     ├── capsulePredictor.m           # public entry point (GUI)
-    ├── env/capsule_version.m        # version string (Chat 2)
+    ├── env/capsule_version.m        # version string
     ├── predict_capsule.m            # model apply layer (marginalised GLME + 95 % CI)
     ├── extract_plic_activations.m   # OSS-DBS JSON -> diameter-weighted PAM features
     ├── features/                    # compute_feature_{pam,vta,efield,distance}.m, prepare_patient_context.m

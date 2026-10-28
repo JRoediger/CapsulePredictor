@@ -105,7 +105,7 @@ end
 t = tic;
 models = dir(fullfile(root, 'reference_data', 'models', '*.mat'));
 if isempty(models)
-    C(end+1, :) = {'apply_layer', 'skip', 'reference_data/models/*.mat not present yet (Chat 1 deliverable)', toc(t)};
+    C(end+1, :) = {'apply_layer', 'skip', 'reference_data/models/*.mat not present', toc(t)};
 end
 for m = 1:numel(models)
     name = erase(models(m).name, '.mat');
@@ -170,7 +170,7 @@ if strcmp(level, 'full') && ~isempty(envPath)
         t = tic;
         name = sprintf('e2e:%s:%s:%.2fmA', row.featureset, row.hemisphere, row.amplitude);
         try
-            % --- interface contract (Chat 1 / Chat 3 deliverables) ---------------------------
+            % --- interface contract of the feature engines and the GUI pipeline -----------------
             ctx = prepare_patient_context(patientDir, row.hemisphere);
             ctx.options.prefs.ext_oss_env = envPath;
             stimRow = row_to_stimrow(row, ctx);

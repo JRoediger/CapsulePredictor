@@ -7,7 +7,7 @@ here = fileparts(mfilename('fullpath'));
 addpath(here);                               % capsulePredictor_selftest.m
 addpath(fullfile(here, 'src'));
 addpath(fullfile(here, 'src', 'env'));       % environment bootstrap, compatibility check, provenance
-if isfolder(fullfile(here, 'src', 'features'))  % feature engines (Chat 1); absent until that work lands
+if isfolder(fullfile(here, 'src', 'features'))  % feature engines
     addpath(fullfile(here, 'src', 'features'));
 end
 addpath(fullfile(here, 'src', 'helpers'));

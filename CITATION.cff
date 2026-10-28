@@ -3,7 +3,7 @@ message: "If you use this software, please cite the accompanying paper (preferre
 title: "CapsulePredictor: A Lead-DBS add-on for predicting stimulation-induced motor contractions"
 type: software
 version: "0.2.0"
-date-released: "2026-11-XX"
+date-released: "2026-10-29"
 license: "PolyForm-Noncommercial-1.0.0"
 repository-code: "https://github.com/JRoediger/CapsulePredictor"
 doi: "10.5281/zenodo.20025107"
@@ -13,7 +13,7 @@ authors:
     given-names: Jan
     email: jan.roediger@charite.de
     affiliation: "Charité – Universitätsmedizin Berlin"
-    orcid: "https://orcid.org/0000-0000-0000-0000"   # TODO integration chat: replace with Jan's ORCID (not found in manuscript files or CapsPAM metadata)
+    orcid: "https://orcid.org/0000-0003-2814-3532"
 keywords:
   - "deep brain stimulation"
   - "DBS"

@@ -40,7 +40,7 @@ function [prob, ciLow, ciUp, feat, info] = run_capsule_pipeline(row, stimLabel, 
 %
 % The E-field engines cache the OSS-DBS solve per contact configuration
 % under <patient>/stimulations/predictions/MotorContractions_Roediger2026/
-% capsule_cache/ (Chat 1), so rows differing only in amplitude share one
+% capsule_cache/, so rows differing only in amplitude share one
 % solve; the runtime hint applies to the first row of a configuration.
 %
 % Legacy call (CapsulePredictor 1.x / StimFit's estimateCapsuleProb_PAM.m):
@@ -86,7 +86,7 @@ if fs.needsOSS
     % Pinned OSS-DBS environment shared with StimFit; passed in memory only,
     % Lead-DBS's own preferences are never touched. ea_prepare_ossdbs tests
     % use_wsl and oss_bin_path BEFORE ext_oss_env, so both are overridden in
-    % memory as well (Chat 2), otherwise a user with WSL configured would
+    % memory as well, otherwise a user with WSL configured would
     % never reach the pinned environment.
     envPath     = ensure_capsule_ossdbs_env();
     ctx.envPath = envPath;
@@ -146,7 +146,7 @@ if any(isnan(feat))
 end
 
 fprintf('   [3/3] Marginalised GLME prediction + 95%% CI...\n');
-% pinfo (Chat 1): eta, se, eta_ci, re_var, pca_scores, feature_set,
+% pinfo (predict_capsule): eta, se, eta_ci, re_var, pca_scores, feature_set,
 % ci_quantile, df. Kept in info.predict for callers; not written to the
 % StimTable (decision 28 Oct: keep the table simple).
 [prob, ciLow, ciUp, pinfo] = predict_capsule(feat, amp, model);

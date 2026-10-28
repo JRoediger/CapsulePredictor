@@ -34,10 +34,11 @@ o = p.Results;
 % netstim/leaddbs develop commit of the release smoke test.
 KNOWN_GOOD = { ...
     '89ff5606c8c9225485fdedf9d7744ebc64539ee4', 'Kinway25/leaddbs fork, 30 Apr 2026 (v2.6-3567), validation workstation'; ...
+    '40a05976e25d8d91f783e6030fd491600689d7a4', 'netstim/leaddbs develop, 26 Oct 2026 (UPD: OSSv0.5.9), 0.2.0 smoke test: efield and pam rows identical to 89ff5606c'; ...
     };
 
 % Note: `ea_fibformat` from the plan's list is a FIELD of the connectome .mat files, not a function.
-% ea_space / ea_get_affine / ea_map_coords: Chat 1's PLIC warp calls them directly with the patient's
+% ea_space / ea_get_affine / ea_map_coords: the PLIC warp calls them directly with the patient's
 % forwardTransform stub (distance, E-field and VTA feature engines).
 DIRECT = {'ea_prefs', 'ea_getptopts', 'ea_genvat_butenko', 'ea_resolve_elspec', ...
           'ea_get_first_notempty_elmodel', 'ea_initializeS', 'ea_updatePAM_parameter', ...
@@ -196,15 +197,14 @@ if ~isempty(o.PatientDir) && ~isempty(o.EnvPath)
         vs = options.prefs.machine.vatsettings;
         vs.butenko_calcPAM = 1; vs.butenko_calcVAT = 0; vs.butenko_segmAlg = 'SPM';
         options.prefs.machine.vatsettings = vs;
-        S = ea_initializeS('capsule_compat_check', options);
+        S = ea_initializeS('capsule_compat_check', options);   %#ok<NASGU> used inside the evalc string
         % ea_prepare_ossdbs returns [settings, S, env] at 89ff5606c; capture every output and
         % pick the ea_ext_env instance so a changed output order upstream does not break the check.
         outs = cell(1, max(1, nargout('ea_prepare_ossdbs')));
         [~, outs{:}] = evalc('ea_prepare_ossdbs(options, S)');
-        env = [];
-        for k = 1:numel(outs)
-            if isa(outs{k}, 'ea_ext_env'), env = outs{k}; break; end
-        end
+        isEnv = cellfun(@(x) isa(x, 'ea_ext_env'), outs);
+        env = outs(isEnv);                                    % empty cell when no output is an ea_ext_env
+        if ~isempty(env), env = env{1}; end
         if ~isempty(env) && strcmp(strip(env.path, 'right', filesep), strip(o.EnvPath, 'right', filesep))
             add('ext_oss_env_hook_dynamic', 'pass', sprintf('ea_prepare_ossdbs returned ea_ext_env(%s)', o.EnvPath));
         else
