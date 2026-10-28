@@ -1,0 +1,23 @@
+# Pinned OSS-DBSv2 environment, SHARED by CapsulePredictor and StimFit.
+# Keep the dependency block byte-identical to StimFit_v2/Helpers/OSS-DBSv2-StimFit.yml.
+#
+# Why a separate, pinned env: Lead-DBS's own OSS-DBSv2.yml installs OSS-DBSv2 HEAD
+# unpinned and ea_checkOSSDBSInstallv2 recreates it whenever Lead-DBS bumps
+# env_version. The PAM tables the CapsulePredictor model was trained on must
+# not drift with that.
+#
+# The numerics override (ngsolve/netgen-mesher 6.2.2601, netgen-occt 7.8.1,
+# numpy 2.4.6) cannot live here: pip refuses ngsolve==6.2.2601 next to the
+# ossdbs commit's own ngsolve==6.2.2307 pin (ResolutionImpossible aborts the
+# whole env). ensure_capsule_ossdbs_env.m applies it after creation with
+# `pip install --no-deps`. NEURON is handled there too (see stage 5).
+name: ossdbsv2-stimfit
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python=3.11
+  - pip=23.3.1
+  - pip:
+    - git+https://github.com/SFB-ELAINE/OSS-DBSv2.git@ecd217b7ad3b24c2a6d5ad5f9942b452b855e1e3
