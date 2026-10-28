@@ -10,6 +10,16 @@ Release accompanying the revised manuscript (Roediger et al., npj Digital
 Medicine). Everything a reviewer needs to run the tool should now work
 out of the box; see `docs/VALIDATION.md` for the release validation.
 
+### Fixed (found in the release validation, `docs/VALIDATION.md`)
+- E-field and VTA features: the Lead-DBS 4D export of a 1 mA solve holds
+  V/mm (OSS-DBS `E_field_Lattice.csv` unit); the engine now scales it to
+  V/m and re-applies Lead-DBS's 1000 V/m clip, matching the training
+  exports (StimSets 1 A unit solutions). Older per-patient E-field caches
+  (`capsule_cache/efield_ref_*.mat` without `unit_scale`) are ignored.
+- PAM: segments that Lead-DBS's amplitude-dependent pre-filter sphere
+  excludes before OSS-DBS runs (no `Pathway_status` file) are 0 %, as in
+  the training tables, instead of an error.
+
 ### Added
 - Four selectable feature sets, matching the paper's ablation analysis:
   ten-segment pathway activation modelling (`pam`, primary), VTA at

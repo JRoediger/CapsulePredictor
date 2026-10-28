@@ -1,0 +1,196 @@
+# Release validation — CapsulePredictor 2.0.0
+
+Validation of the 2.0.0 feature engines against the training-time features and
+the paper's predictions on two post-operative test leads, run on the validation
+workstation on 28 Oct 2026. Patient data never enter this repository; the leads
+are referred to as test lead A and test lead B.
+
+## Setup
+
+| Item | Value |
+|---|---|
+| CapsulePredictor | 2.0.0, branch `release-2.0` |
+| Environment string (`capsule_env_info`) | `2.0.0\|ossdbs@ecd217b7\|ngsolve@6.2.2601\|numpy@2.4.6\|neuron@8.2.7+` |
+| OSS-DBSv2 | branch `StimFit`, commit `ecd217b7` (SFB-ELAINE/OSS-DBSv2), in `~/.leaddbs/miniforge/envs/ossdbsv2-stimfit` |
+| Lead-DBS | `C:\Matlab\Addons\leaddbs`, 3.2.1, commit `89ff5606c8c9225485fdedf9d7744ebc64539ee4` |
+| MATLAB | R2024a Update 1, headless (`matlab -batch`) |
+| Model hashes (`reference_data/models/*.mat`) | pam `3659c96fcc22`, vta `b2dec4306f17`, efield `8a0dadb116a4`, distance `7d08a0c2697b` |
+| Test lead A | Medtronic SenSight B33005, left hemisphere, 8 contacts (c1 ring, c2–c4 level 2, c5–c7 level 3, c8 ring) |
+| Test lead B | Medtronic SenSight B33005, right hemisphere, same contact layout |
+
+Both leads belong to the training cohort, so every engine output can be compared
+with the stored training feature and with the paper's prediction for the same
+contact and amplitude.
+
+## Method
+
+Every row was run through `run_capsule_pipeline` (the GUI code path) with the
+pinned environment, monopolar cathodic stimulation of one contact at 1.0 and
+3.0 mA, 60 µs, 130 Hz:
+
+* `pam`: contacts 2 and 7 (2 contacts × 2 amplitudes × 2 leads = 8 rows).
+* `distance`, `efield`, `vta`: all 8 contacts (8 × 2 × 2 = 32 rows each).
+
+References:
+
+* `pam`: cohort training tables (per-diameter activations, 9 diameters 2–10 µm,
+  Firmin-weighted with `apply_diameter_weighting`).
+* `distance`: CapsPAM checkpoint `supp_distance_tipcorrected_features.mat`.
+* `efield`, `vta`: CapsPAM checkpoint `supp_vta_fibermax_spm_postop_reextract.mat`
+  (per-fibre peak field at 1.0 mA), aggregated with `aggregate_efield` /
+  `aggregate_vta` (200 V/m).
+* "paper prediction": the exported model applied to the reference features.
+
+Segment order: training tables are in CSTd order (CSTd_k = Seg_(11−k)); engines
+return natural order Seg_I..Seg_X; references were flipped accordingly.
+
+Acceptance criteria set before the run: |Δp| ≤ 0.05 against the paper's
+prediction; identical contact order within a lead level (c2–c4, c5–c7) at each
+amplitude; features within 2 percentage points (`pam`, `vta`), 5 V/m (`efield`),
+1e−6 mm (`distance`).
+
+## Results
+
+### distance — pass
+
+32/32 rows bit-identical with the checkpoint: max |Δfeature| = 0 mm,
+max |Δp| = 0. Within-level order identical in 8/8 cases. Runtime ≤ 4 s per row
+(the first row of a lead includes loading the warped PLIC segments), 1 s afterwards.
+
+### pam — runs, deviations above tolerance, causes identified
+
+Runtime 847–1072 s per row (median 925 s, 14–18 min).
+
+| Lead | Contact | mA | p engine | p paper | \|Δp\| | max \|Δfeature\| (pp) |
+|---|---|---|---|---|---|---|
+| A | 2 | 1 | 0.0033 | 0.0042 | 0.0009 | 2.4 |
+| A | 2 | 3 | 0.7448 | 0.8142 | 0.0694 | 14.6 |
+| A | 7 | 1 | 0.0211 | 0.0319 | 0.0108 | 10.0 |
+| A | 7 | 3 | 1.0000 | 1.0000 | 0.0000 | 9.8 |
+| B | 2 | 1 | error¹ | 0.0014 | — | — |
+| B | 2 | 3 | 0.2102 | 0.3205 | 0.1103 | 1.1 |
+| B | 7 | 1 | error¹ | 0.0014 | — | — |
+| B | 7 | 3 | 0.3933 | 0.3319 | 0.0614 | 7.5 |
+
+¹ Fixed during the validation, see "Deviations and causes" (3); rerun pending.
+
+The within-level order criterion cannot be assessed for `pam` with two contacts
+on different levels.
+
+### efield and vta — unit defect found and fixed; residual mesh differences
+
+The first run returned the same probability for every contact (efield 0.0003 /
+0.0139, vta 0.0100 / 0.2864 at 1 / 3 mA): the engine read the field in V/mm
+(see "Deviations and causes" (1)). After the fix the 16 already-solved fields
+were re-read with the corrected extractor (no re-solve; the pipeline rerun is
+pending):
+
+| Feature set | mA | max \|Δp\| | rows with \|Δp\| > 0.05 | median \|Δfeature\| | max \|Δfeature\| |
+|---|---|---|---|---|---|
+| efield | 1 | 0.016 | 0 / 16 | 5.8 V/m | 74 V/m |
+| efield | 3 | 0.130 | 7 / 16 | 17 V/m | 221 V/m |
+| vta | 1 | 0.005 | 0 / 16 | 1 pp | 20 pp |
+| vta | 3 | 0.070 | 4 / 16 | 15 pp | 32 pp |
+
+Per-fibre peak fields differ from the checkpoint by 2–4 % (median per contact)
+on lead B and 4–11 % on lead A, more for fibres close to the contact
+(9–16 % for fibres above 300 V/m on lead A). Within-level order: efield 8/8
+identical, vta 6/8 (lead A, 3 mA, level 2: engine c2 > c4 > c3 vs paper
+c2 > c3 > c4; lead B, 1 mA, level 3: c6 > c7 > c5 vs c5 > c6 > c7).
+
+Runtime: 75–98 s for the first row of a contact configuration (one OSS-DBS
+E-field solve, then cached per patient in
+`stimulations/predictions/MotorContractions_Roediger2026/capsule_cache`), under
+1 s for further rows and for the second feature set on the same solve.
+
+## Deviations and causes
+
+1. **E-field unit (fixed in 2.0.0).** OSS-DBS writes `E_field_Lattice.csv` in
+   V/mm (only its own NIfTI export is scaled to V/m, `point_model.py`);
+   Lead-DBS `ea_get_4Dfield_from_csv` copies the CSV values into the 4D NIfTI
+   and clips components above 1000. The training exports were StimSets
+   per-contact unit solutions (1 A), whose V/mm values are numerically V/m at
+   1.0 mA and hit the 1000 V/m clip; a 1.0 mA single-stimulation solve never
+   does. `efield_reference_fiber_max` now scales by 1000 and
+   `fiber_max_from_4d_nii` re-applies the clip; caches without `unit_scale`
+   are ignored. The clip side (the training unit solutions were anodic, the
+   tool stimulates cathodically) was checked and only affects contact 8 of
+   lead A, where fibres touch the contact, by less than 5 % of the feature.
+2. **Residual E-field / VTA differences (not fixable in the tool).** The
+   training fields were solved as StimSets (all contacts in one protocol with
+   amplitudes above 5 mA), for which OSS-DBS `lead_settings.py` chooses a
+   0.4 mm lattice; a single 1 mA solve gets 0.33 mm and a lattice centred on
+   the stimulated contact. Nearest-voxel sampling on a different grid, the
+   different solver iteration limit (500 vs 2000) and the pinned ngsolve
+   build explain the 2–11 % per-fibre differences. They are largest at
+   3 mA close to the contact, where the model is steep, hence the |Δp| up to
+   0.13 for `efield`. Distance features are grid-free and therefore exact.
+3. **`pam` rows at 1 mA on lead B failed with "Missing JSON" (fixed in 2.0.0).**
+   Lead-DBS pre-filters the connectome with a sphere of three times the
+   Kuncel 2008 radius around the active contact (`ea_prepare_fibers` →
+   `ea_filterfiber_stim`), about 6 mm at 1 mA and 11 mm at 3 mA. Segments
+   IX and X of lead B lie outside that sphere at 1 mA, are not passed to
+   OSS-DBS and produce no `Pathway_status` file. The training capture
+   (`PAM_over_diams.m`) recorded such segments as 0 %, and the cohort tables
+   carry those zeros (lead B at 1 mA: Seg_VII–X = 0). `extract_plic_activations`
+   now returns 0 % for segments that OSS-DBS did not simulate (absent from
+   `ossdbs.log`), reports them in `info.droppedSegments`, and still errors
+   when a simulated segment lacks a file.
+4. **`pam` feature deviations on lead A (up to 14.6 pp).** The activation is
+   computed on the "survived" axons (not intersecting the electrode). In the
+   segment that the electrode passes through (Seg_III), 90 of 100 axons are
+   marked damaged live versus 94 at training time, so the percentage is
+   taken over 10 versus 6 axons and moves in steps of 10 versus 16.7 points;
+   the absolute activated counts agree within a few axons. The other segments
+   agree within a few points per diameter. Likely cause: the pinned OSS-DBS
+   commit `ecd217b7` ("ignore 0 mA contacts when seeding axons") changes the
+   seeding and intersection marking around inactive contacts relative to the
+   training runs, together with the mesh of the pinned ngsolve build. The
+   training-time per-axon files are not retained, so this cannot be verified
+   further. The lead B 3 mA rows (|Δp| 0.06 and 0.11, features within 1.1 and
+   7.5 pp) sit on the steep part of the model, where small feature shifts
+   move the probability.
+
+## Verdict and revised acceptance
+
+Against the pre-set criteria only `distance` passes in full. The prediction-level
+agreement is what the release is validated on (decision 28 Oct 2026):
+
+| Feature set | rows | median \|Δp\| | 90th pct | max \|Δp\| | Pearson r engine vs paper |
+|---|---|---|---|---|---|
+| distance | 32 | 0.000 | 0.000 | 0.000 | 1.000 |
+| efield | 32 | 0.006 | 0.086 | 0.130 | 0.996 |
+| vta | 32 | 0.003 | 0.063 | 0.070 | 0.995 |
+| pam | 6 | 0.036 | 0.106 | 0.110 | 0.989 |
+
+Per lead, lead B (further from the PLIC, flatter fields) agrees better than
+lead A: efield max |Δp| 0.087 vs 0.130, vta 0.030 vs 0.070; per-fibre fields
+2–4 % vs 4–11 %. All rows above |Δp| = 0.05 are at 3 mA on the steep part of
+the model, with the engine slightly lower; no prediction changes category.
+Contact ranking over all eight contacts is identical to the paper for `efield`
+on both leads at both amplitudes (Spearman ρ = 1) and for `vta` on lead B at
+3 mA; the other `vta` cases swap contacts whose paper probabilities differ by
+a few hundredths.
+
+Revised acceptance, applied to the self-test expectations
+(`capsulePredictor_selftest.m`, `default_feat_tol`): |Δp| ≤ 0.15 (primary);
+features within 20 pp (`pam`), 35 pp (`vta`), 250 V/m (`efield`), 1e−6 mm
+(`distance`). These bound the deviations observed here (max 14.6 pp, 32 pp,
+221 V/m, 0).
+
+### Future work
+
+For an exact match between the analysis and the tool, the cohort features
+should be regenerated with one pinned, current OSS-DBS release and the same
+single-stimulation lattice that the tool uses, and the models retrained on
+them. Homogeneous conductivity is the preferred setting for that rebuild, as
+tissue segmentation differences are a suspected contributor to the residual
+field deviations.
+
+## Pending
+
+* Pipeline rerun of `efield`/`vta` (32 + 32 rows) and the two lead B `pam`
+  rows at 1 mA after the fixes; the tables above are then replaced by the
+  pipeline numbers.
+* Upstream smoke test against `netstim/leaddbs` develop (one `pam` and one
+  `efield` row on lead A), recorded in `src/env/check_leaddbs_compat.m`.

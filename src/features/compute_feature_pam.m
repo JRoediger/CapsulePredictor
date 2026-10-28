@@ -10,7 +10,9 @@ function [feat, info] = compute_feature_pam(row, stimLabel, patientDir, ctx)
 % histogram.
 %
 % Returns feat (1 x 10) in NATURAL order Seg_I..Seg_X, percent activated
-% fibres. info: resultsDir, perDiamPAM (9 x 10), runtime_s.
+% fibres. info: resultsDir, perDiamPAM (9 x 10), droppedSegments (1 x 10,
+% segments outside Lead-DBS's amplitude-dependent pre-filter sphere, which
+% OSS-DBS never sees; 0 % as in the training tables), runtime_s.
 %
 % Provenance: identical to CapsulePredictor 1.x (run_capsule_pipeline steps
 % 1-3) and to the training pipeline (CapsPAM ApplyDiamWeightPAM via
@@ -29,8 +31,9 @@ if ~runStatus(ctx.sideIdx)
 end
 
 resultsDir = fullfile(patientDir, 'stimulations', 'native', stimLabel, ['OSS_sim_files_', ctx.sideTag], 'Results');
-[feat, ~, perDiamPAM] = extract_plic_activations(resultsDir, ctx.sideTag);   % natural order
+[feat, ~, perDiamPAM, dropped] = extract_plic_activations(resultsDir, ctx.sideTag);   % natural order
 feat = double(feat(:)');
 
-info = struct('resultsDir', resultsDir, 'perDiamPAM', perDiamPAM, 'runtime_s', toc(t0), 'segment_order', 'natural');
+info = struct('resultsDir', resultsDir, 'perDiamPAM', perDiamPAM, 'droppedSegments', dropped, ...
+    'runtime_s', toc(t0), 'segment_order', 'natural');   % droppedSegments: outside the Lead-DBS pre-filter sphere, 0 %
 end

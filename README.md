@@ -26,13 +26,14 @@ centres:
 
 | Feature set | Feature per PLIC segment | Simulation | Runtime per row* |
 |---|---|---|---|
-| `pam` (primary) | % activated fibres, axon-diameter weighted (OSS-DBS pathway activation modelling) | OSS-DBS FEM + axon models | ~10–20 min |
-| `vta` | % fibres whose peak electric field is ≥ 200 V/m | OSS-DBS FEM only | ~2–5 min |
-| `efield` | mean per-fibre peak electric-field magnitude [V/m] | OSS-DBS FEM only | ~2–5 min |
+| `pam` (primary) | % activated fibres, axon-diameter weighted (OSS-DBS pathway activation modelling) | OSS-DBS FEM + axon models | ~15–20 min |
+| `vta` | % fibres whose peak electric field is ≥ 200 V/m | OSS-DBS FEM only | ~1.5 min per contact configuration, then seconds |
+| `efield` | mean per-fibre peak electric-field magnitude [V/m] | OSS-DBS FEM only | ~1.5 min per contact configuration, then seconds |
 | `distance` | minimum Euclidean distance from the active contact to the segment [mm] | none | seconds |
 
-\* typical workstation; the E-field/VTA figures are to be confirmed in the
-release validation (`docs/VALIDATION.md`).
+\* measured on the validation workstation in the 2.0.0 release validation
+(`docs/VALIDATION.md`); the E-field solve is cached per contact configuration
+and shared by `vta` and `efield`.
 
 ## Quickstart
 

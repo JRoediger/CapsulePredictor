@@ -83,6 +83,25 @@ tc.verifyEqual(fm(2, 1), 100,  'AbsTol', 1e-6);
 tc.verifyTrue(all(fm(:, 4:end) == 0, 'all'));
 end
 
+function testFiberMaxUnitScaleAndCap(tc)
+% A 1 mA Lead-DBS export holds V/mm; unitScale = 1000 gives V/m and the
+% Lead-DBS one-sided clip at 1000 is re-applied after scaling.
+sz = [8 8 8];
+E = zeros([sz 3]);
+E(2, 2, 2, :) = [0.3 0.4 0];      % 0.5 V/mm -> 500 V/m
+E(5, 5, 5, :) = [0 0 1.5];        % 1.5 V/mm -> clipped to 1000 V/m
+E(6, 6, 6, :) = [-1.5 0 0];       % negative side is not clipped -> 1500 V/m
+f = fullfile(tc.TestData.tmp, 'synthetic_4D_vmm.nii');
+niftiwrite(single(E), f);
+aff = niftiinfo(f).Transform.T';
+mm = @(ijk) subsref((aff * [ijk(:); 1])', struct('type', '()', 'subs', {{1:3}}));
+seg = [mm([1 1 1]), 1; mm([4 4 4]), 2; mm([5 5 5]), 3];
+fm = fiber_max_from_4d_nii(f, {seg}, 1000);
+tc.verifyEqual(fm(1, 1:3), [500 1000 1500], 'AbsTol', 1e-3);
+fm1 = fiber_max_from_4d_nii(f, {seg});                       % default scale 1: file units
+tc.verifyEqual(fm1(1, 1:3), [0.5 1.5 1.5], 'AbsTol', 1e-6);
+end
+
 function testDistanceEngineRefusesMultiContact(tc)
 ctx = struct('numContacts', 4, 'hasScrf', true, 'sideIdx', 1, 'side', 'right', ...
     'segs_native', {repmat({[0 0 0 1]}, 1, 10)});
@@ -112,4 +131,34 @@ for k = 1:10
 end
 w = extract_plic_activations(d, 'rh');
 tc.verifyEqual(w, 10 * (1:10), 'AbsTol', 1e-9);        % Seg_I -> 10, ..., Seg_X -> 100
+end
+
+function testPamExtractionDroppedSegments(tc)
+% Segments outside Lead-DBS's pre-filter sphere have no result files and no
+% "Total axons" log line: 0 % (training convention). A segment OSS-DBS did
+% simulate (log line present) but without files is still an error.
+d = fullfile(tc.TestData.tmp, 'Results_dropped'); mkdir(d);
+romans = {'I','II','III','IV','V','VI','VII','VIII','IX','X'};
+logTxt = '';
+for k = 1:8
+    for sidx = 1:9
+        j = struct('percent_activated', 10 * k, 'percent_damaged', 0);
+        fid = fopen(fullfile(d, sprintf('Pathway_status_Seg_%s_left_%d.json', romans{k}, sidx)), 'w');
+        fwrite(fid, jsonencode(j)); fclose(fid);
+    end
+    logTxt = [logTxt, sprintf('INFO:ossdbs.point_analysis.pathway:Total axons in Seg_%s_left: 100\n', romans{k})]; %#ok<AGROW>
+end
+fid = fopen(fullfile(d, 'ossdbs.log'), 'w'); fwrite(fid, logTxt); fclose(fid);
+[w, ~, per, dropped] = extract_plic_activations(d, 'lh');
+tc.verifyEqual(w, [10 * (1:8), 0, 0], 'AbsTol', 1e-9);
+tc.verifyEqual(dropped, [false(1, 8), true, true]);
+tc.verifyTrue(all(per(:, 9:10) == 0, 'all'));
+% simulated but incomplete -> error
+fid = fopen(fullfile(d, 'ossdbs.log'), 'a'); fwrite(fid, sprintf('INFO:ossdbs.point_analysis.pathway:Total axons in Seg_IX_left: 100\n')); fclose(fid);
+tc.verifyError(@() extract_plic_activations(d, 'lh'), 'extract_plic_activations:missing');
+% no log at all: all-missing segments are still treated as dropped
+delete(fullfile(d, 'ossdbs.log'));
+[w2, ~, ~, dropped2] = extract_plic_activations(d, 'lh');
+tc.verifyEqual(w2, [10 * (1:8), 0, 0], 'AbsTol', 1e-9);
+tc.verifyEqual(dropped2, [false(1, 8), true, true]);
 end
