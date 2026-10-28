@@ -23,6 +23,11 @@ function result = capsulePredictor_selftest(level, patientDir, varargin)
 
 if nargin < 1 || isempty(level), level = 'quick'; end
 if nargin < 2, patientDir = ''; end
+% quick level with name-value options only: capsulePredictor_selftest('quick', 'Throw', false)
+if ischar(patientDir) && any(strcmpi(patientDir, {'FeatureSets', 'Keep', 'Throw'}))
+    varargin = [{patientDir}, varargin];
+    patientDir = '';
+end
 level = lower(level);
 assert(any(strcmp(level, {'quick', 'full'})), 'level must be ''quick'' or ''full''');
 if strcmp(level, 'full')
