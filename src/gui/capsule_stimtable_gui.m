@@ -1,23 +1,35 @@
 function capsule_stimtable_gui(StimTable, tableFile, patientDir, numContacts, elmodel)
 % CAPSULE_STIMTABLE_GUI  Editable StimTable + Run interface for CapsulePredictor.
 %
-% Layout: top toolbar with Add Row / Delete Row / Run / Refresh, full-width
-% editable uitable below, status label + progress bar at the bottom. Each
-% Run iterates over rows whose PredictedProb is NaN, calling
-% run_capsule_pipeline. The table is saved after every row.
+% Layout
+%   row 1  toolbar: Add Row / Delete Row / Run / Save, feature-set dropdown
+%          with a runtime hint, Verbose checkbox
+%   row 2  scope notice (postoperative reconstructions only, research use)
+%   row 3  editable uitable (schema 2.0, see stimtable_create)
+%   row 4  status line
+%
+% Feature set: the dropdown is the default for rows added with Add Row; the
+% FeatureSet cell of every row stays editable, so one table can hold the
+% same stimulation setting evaluated with several feature sets for
+% comparison. Run processes every row whose PredictedProb is NaN with the
+% row's own feature set and saves the table after each row.
 
 [~, subjId] = fileparts(patientDir);
+FS   = stimtable_featuresets();
+[~, cols] = stimtable_create(numContacts);
 
-fig = uifigure('Name', sprintf('CapsulePredictor — %s [%s]', subjId, elmodel), ...
-    'Position', [200 200 1200 600]);
-fig.UserData.tableFile  = tableFile;
-fig.UserData.patientDir = patientDir;
+fig = uifigure('Name', sprintf('CapsulePredictor %s - %s [%s]', ...
+    capsule_version(), subjId, elmodel), ...
+    'Position', [200 200 1300 620]);
+fig.UserData.tableFile   = tableFile;
+fig.UserData.patientDir  = patientDir;
 fig.UserData.numContacts = numContacts;
-fig.UserData.cancelRequested = false;
 
-g = uigridlayout(fig, [3 1], 'RowHeight', {40, '1x', 60});
+g = uigridlayout(fig, [4 1], 'RowHeight', {40, 24, '1x', 60});
 
-tools = uigridlayout(g, [1 6], 'ColumnWidth', {100, 100, 100, 100, '1x', 110}, ...
+% --- row 1: toolbar ---------------------------------------------------
+tools = uigridlayout(g, [1 8], ...
+    'ColumnWidth', {90, 90, 90, 70, 80, 300, '1x', 120}, ...
     'Padding', [5 5 5 5], 'ColumnSpacing', 5);
 tools.Layout.Row = 1;
 
@@ -25,36 +37,54 @@ addBtn  = uibutton(tools, 'Text', 'Add Row',    'ButtonPushedFcn', @(~,~)onAddRo
 delBtn  = uibutton(tools, 'Text', 'Delete Row', 'ButtonPushedFcn', @(~,~)onDeleteRow());
 runBtn  = uibutton(tools, 'Text', 'Run',        'ButtonPushedFcn', @(~,~)onRun());
 saveBtn = uibutton(tools, 'Text', 'Save',       'ButtonPushedFcn', @(~,~)saveTable()); %#ok<NASGU>
-spacer  = uilabel(tools, 'Text', '');             %#ok<NASGU>  % stretches via '1x'
+uilabel(tools, 'Text', 'Feature set:', 'HorizontalAlignment', 'right');
+fsDrop = uidropdown(tools, 'Items', {FS.label}, 'ItemsData', {FS.key}, ...
+    'Value', 'pam', 'ValueChangedFcn', @(~,~)updateHint(), ...
+    'Tooltip', ['Feature set for rows added with Add Row. Each row''s ' ...
+                'FeatureSet cell can be changed in the table.']);
+hintLbl = uilabel(tools, 'Text', '', 'FontAngle', 'italic', ...
+    'FontColor', [0.35 0.35 0.35]);
 verboseChk = uicheckbox(tools, 'Text', 'Verbose output', 'Value', false, ...
-    'Tooltip', 'Show full OSS-DBS console log during Run.');
+    'Tooltip', 'Show the full OSS-DBS / Lead-DBS console log during Run.');
 
+% --- row 2: scope notice -----------------------------------------------
+notice = uilabel(g, 'Text', ['Postoperative Lead-DBS reconstructions only: ' ...
+    'intraoperative test electrodes are not supported in this release.   ' ...
+    'Research use only, not a medical device (DISCLAIMER.md).'], ...
+    'FontColor', [0.55 0.25 0.0], 'HorizontalAlignment', 'left');
+notice.Layout.Row = 2;
+
+% --- row 3: table -------------------------------------------------------
 tbl = uitable(g, 'Data', StimTable, ...
-    'ColumnEditable', editableMask(StimTable), ...
+    'ColumnEditable', editableMask(StimTable, cols), ...
     'RowName', 'numbered', ...
     'CellEditCallback', @(s,e)onCellEdit(s,e));
-tbl.Layout.Row = 2;
-fig.UserData.tbl = tbl;
-fig.UserData.runBtn = runBtn;
-fig.UserData.addBtn = addBtn;
-fig.UserData.delBtn = delBtn;
-fig.UserData.verboseChk = verboseChk;
+tbl.Layout.Row = 3;
 
+% --- row 4: status --------------------------------------------------------
 statusGrid = uigridlayout(g, [1 1], 'Padding', [5 5 5 5]);
-statusGrid.Layout.Row = 3;
+statusGrid.Layout.Row = 4;
 status = uilabel(statusGrid, 'Text', 'Idle. Add rows, then click Run.', ...
     'HorizontalAlignment', 'left');
-fig.UserData.status = status;
 
-% --- nested callbacks ---
+fig.UserData.tbl        = tbl;
+fig.UserData.runBtn     = runBtn;
+fig.UserData.addBtn     = addBtn;
+fig.UserData.delBtn     = delBtn;
+fig.UserData.fsDrop     = fsDrop;
+fig.UserData.verboseChk = verboseChk;
+fig.UserData.status     = status;
+updateHint();
+
+% --- nested callbacks -----------------------------------------------------
+    function updateHint()
+        fs = stimtable_featuresets(fsDrop.Value);
+        hintLbl.Text = ['Runtime: ', fs.runtimeHint];
+    end
+
     function onAddRow()
         T = fig.UserData.tbl.Data;
-        newRow = stimtable_create(numContacts);
-        % Pre-declare both hemisphere categories so the dropdown shows both.
-        defaults = {categorical("right", {'left','right'}), 0, 60, 100};
-        contactDefaults = num2cell(zeros(1, numContacts));
-        rest = num2cell(nan(1, 13));   % PredictedProb, CI_lower, CI_upper, PLIC_I..PLIC_X
-        newRow = [newRow; [defaults, contactDefaults, rest]];
+        newRow = stimtable_newrow(numContacts, 'right', fsDrop.Value);
         fig.UserData.tbl.Data = [T; newRow];
         saveTable();
     end
@@ -72,9 +102,19 @@ fig.UserData.status = status;
         saveTable();
     end
 
-    function onCellEdit(~, ~)
-        % When the user edits any *input* cell of a row, invalidate any
-        % previously computed prediction for that row so it re-runs next time.
+    function onCellEdit(~, evt)
+        % Editing an input cell invalidates the row's prediction so that the
+        % next Run recomputes it with the new inputs / feature set.
+        T = fig.UserData.tbl.Data;
+        r = evt.Indices(1);
+        name = T.Properties.VariableNames{evt.Indices(2)};
+        if ismember(name, cols.input) && ~ismissing(T.Timestamp(r))
+            T = stimtable_resetrow(T, r);
+            fig.UserData.tbl.Data = T;
+        elseif strcmp(name, 'FeatureSet')
+            T = stimtable_resetrow(T, r);
+            fig.UserData.tbl.Data = T;
+        end
         saveTable();
     end
 
@@ -85,7 +125,6 @@ fig.UserData.status = status;
             return
         end
 
-        % Validate.
         [ok, errs, warns] = stimtable_validate(T);
         if ~ok
             uialert(fig, strjoin(errs, newline), 'Validation errors');
@@ -93,69 +132,61 @@ fig.UserData.status = status;
         end
         if ~isempty(warns)
             sel = uiconfirm(fig, ...
-                ['The following are outside the validated range:'  newline newline ...
-                 strjoin(warns, newline) newline newline ...
-                 'Continue anyway?'], ...
+                ['The following settings are outside the trained regime ' ...
+                 '(predictions are extrapolations):' newline newline ...
+                 strjoin(warns, newline) newline newline 'Continue anyway?'], ...
                 'Out-of-range settings', ...
-                'Options', {'Cancel','Run anyway'}, 'DefaultOption','Cancel');
-            if strcmp(sel, 'Cancel')
-                return
-            end
+                'Options', {'Cancel','Run anyway'}, 'DefaultOption', 'Cancel');
+            if strcmp(sel, 'Cancel'), return, end
         end
 
-        nDone  = sum(~isnan(T.PredictedProb));
+        % A row is "done" once it carries a Timestamp: a declined row (e.g.
+        % distance with two cathodes) has NaN outputs but must not re-run.
+        isDone = ~ismissing(T.Timestamp);
+        nDone  = sum(isDone);
         nTotal = height(T);
         if nDone == nTotal
             sel = uiconfirm(fig, ...
                 sprintf('All %d row(s) already have predictions.\n\nRecompute all rows?', nTotal), ...
                 'Predictions already exist', ...
-                'Options', {'Cancel','Recompute all'}, 'DefaultOption','Cancel');
-            if strcmp(sel, 'Cancel'); return; end
+                'Options', {'Cancel','Recompute all'}, 'DefaultOption', 'Cancel');
+            if strcmp(sel, 'Cancel'), return, end
             toRun = 1:nTotal;
         elseif nDone > 0
             sel = uiconfirm(fig, ...
                 sprintf('%d of %d row(s) already have predictions.', nDone, nTotal), ...
                 'Predictions already exist', ...
                 'Options', {'Cancel','Run only new rows','Recompute all'}, ...
-                'DefaultOption','Run only new rows');
-            if strcmp(sel, 'Cancel'); return; end
+                'DefaultOption', 'Run only new rows');
+            if strcmp(sel, 'Cancel'), return, end
             if strcmp(sel, 'Recompute all')
                 toRun = 1:nTotal;
             else
-                toRun = find(isnan(T.PredictedProb))';
+                toRun = find(~isDone)';
             end
         else
             toRun = 1:nTotal;
         end
 
-        % Lock UI and start.
         setBusy(true);
-        progDlg = uiprogressdlg(fig, ...
-            'Title', 'Running CapsulePredictor', ...
+        progDlg = uiprogressdlg(fig, 'Title', 'Running CapsulePredictor', ...
             'Message', sprintf('Preparing... (%d row(s) to process)', numel(toRun)), ...
             'Cancelable', 'on', 'Indeterminate', 'off', 'Value', 0);
 
-        % Snapshot the figure population BEFORE the run so we can close any
-        % new figures Lead-DBS / OSS-DBS opens during the pipeline. Hiding
-        % via DefaultFigureVisible='off' prevents most pop-ups; the post-run
-        % cleanup catches anything that bypassed it (Lead-DBS sometimes
-        % calls set(fig,'Visible','on') explicitly).
-        preFigs       = findall(0, 'Type', 'figure');
-        savedDefVis   = get(0, 'DefaultFigureVisible');
+        % Snapshot the figure population so figures Lead-DBS / OSS-DBS open
+        % during the run can be closed afterwards.
+        preFigs     = findall(0, 'Type', 'figure');
+        savedDefVis = get(0, 'DefaultFigureVisible');
         set(0, 'DefaultFigureVisible', 'off');
 
+        ctxBySide = struct('left', [], 'right', []);
         try
-            options = build_options_for_pam(patientDir);
-            % This file is in <toolbox>/src/gui/. Repo root is two levels up.
-            repoRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-            modelFile = fullfile(repoRoot, 'reference_data', 'trained_model.mat');
-            model = load(modelFile);
-
             verbose = logical(fig.UserData.verboseChk.Value);
             fprintf('\n==================================================================\n');
-            fprintf(' CapsulePredictor: starting batch — %d row(s) to process\n', numel(toRun));
+            fprintf(' CapsulePredictor %s: starting batch - %d row(s) to process\n', ...
+                capsule_version(), numel(toRun));
             if ~verbose
-                fprintf(' (Tick "Verbose output" before Run for full OSS-DBS log.)\n');
+                fprintf(' (Tick "Verbose output" before Run for the full OSS-DBS log.)\n');
             end
             fprintf('==================================================================\n');
 
@@ -165,103 +196,103 @@ fig.UserData.status = status;
                     fprintf('\n[Cancelled by user before row %d]\n', toRun(ii));
                     break
                 end
-                rIdx = toRun(ii);
-                progDlg.Value = (ii-1) / numel(toRun);
-                rowDesc = sprintf('hemi=%s, amp=%g mA', ...
-                    string(T.Hemisphere(rIdx)), T.Amplitude_mA(rIdx));
-                progDlg.Message = sprintf( ...
-                    'Row %d/%d (%s): simulating OSS-DBS pPAM (~17 min)...', ...
-                    rIdx, nTotal, rowDesc);
-                fig.UserData.status.Text = sprintf( ...
-                    'Running row %d/%d (%s)...', rIdx, nTotal, rowDesc);
+                rIdx  = toRun(ii);
+                fsKey = char(T.FeatureSet(rIdx));
+                fs    = stimtable_featuresets(fsKey);
+                side  = char(T.Hemisphere(rIdx));
+                rowDesc = sprintf('hemi=%s, amp=%g mA, %s', side, T.Amplitude_mA(rIdx), fsKey);
 
+                progDlg.Value   = (ii-1) / numel(toRun);
+                progDlg.Message = sprintf('Row %d/%d (%s)\n%s\nExpected: %s', ...
+                    rIdx, nTotal, rowDesc, fs.label, fs.runtimeHint);
+                fig.UserData.status.Text = sprintf('Running row %d/%d (%s)...', rIdx, nTotal, rowDesc);
+
+                stimLabel = sprintf('CapsulePredictor_%s_row_%03d_%s', fsKey, rIdx, ...
+                    char(datetime('now', 'Format', 'yyyyMMddHHmmss')));
                 fprintf('\n[Setting %d of %d]  row %d  %s  (label: %s)\n', ...
-                    ii, numel(toRun), rIdx, rowDesc, ...
-                    sprintf('CapsulePredictor_row_%03d_*', rIdx));
+                    ii, numel(toRun), rIdx, rowDesc, stimLabel);
 
-                stimLabel = sprintf('CapsulePredictor_row_%03d_%s', ...
-                    rIdx, datestr(now,'yyyymmddHHMMSS'));
-
-                row = T(rIdx, :);
                 t0 = tic;
-                [prob, lo, up, wPAM] = run_capsule_pipeline( ...
-                    row, stimLabel, patientDir, options, model, verbose);
+                [prob, lo, up, feat, info] = run_capsule_pipeline( ...
+                    T(rIdx, :), stimLabel, patientDir, fsKey, [], ctxBySide.(side), verbose);
                 elapsed = toc(t0);
+                ctxBySide.(side) = info.ctx;
 
                 T.PredictedProb(rIdx) = prob;
                 T.CI_lower(rIdx)      = lo;
                 T.CI_upper(rIdx)      = up;
-                plicCols = {'PLIC_I','PLIC_II','PLIC_III','PLIC_IV','PLIC_V', ...
-                            'PLIC_VI','PLIC_VII','PLIC_VIII','PLIC_IX','PLIC_X'};
                 for k = 1:10
-                    T.(plicCols{k})(rIdx) = wPAM(k);
+                    T.(cols.plic{k})(rIdx) = feat(k);
+                end
+                for p = cols.provenance
+                    T.(p{1})(rIdx) = info.(p{1});
                 end
 
                 fig.UserData.tbl.Data = T;
-                saveTable();   % uses fig.UserData.tbl.Data as ground truth
-                summaryMsg = sprintf( ...
-                    'Row %d done in %.1f min — P(motor SE) = %.3f, 95%% CI [%.3f, %.3f].', ...
-                    rIdx, elapsed/60, prob, lo, up);
+                saveTable();
+                if info.notApplicable
+                    summaryMsg = sprintf( ...
+                        'Row %d (%s): not applicable, outputs left NaN (%s).', ...
+                        rIdx, fsKey, info.reason);
+                else
+                    summaryMsg = sprintf( ...
+                        'Row %d (%s) done in %.1f min - P(motor contraction) = %.3f, 95%% CI [%.3f, %.3f].', ...
+                        rIdx, fsKey, elapsed/60, prob, lo, up);
+                end
                 fig.UserData.status.Text = summaryMsg;
                 fprintf('   --> %s\n', summaryMsg);
             end
 
-            progDlg.Value = 1;
+            progDlg.Value   = 1;
             progDlg.Message = 'All rows complete.';
             fprintf('\nBatch complete.\n==================================================================\n');
         catch ME
             uialert(fig, sprintf('Pipeline error: %s', ME.message), 'Error');
             fig.UserData.status.Text = ['Error: ', ME.message];
         end
-        % Restore the figure-visibility default and close anything that
-        % popped up during the run (excluding our own GUI windows).
+
         set(0, 'DefaultFigureVisible', savedDefVis);
         try
-            allFigs = findall(0, 'Type', 'figure');
-            newFigs = setdiff(allFigs, preFigs);
-            % Never delete our own GUI window or the progress dialog's host.
-            ourOwn = [fig];
-            try; ourOwn(end+1) = ancestor(progDlg, 'figure'); catch; end %#ok<NOSEMI>
+            newFigs = setdiff(findall(0, 'Type', 'figure'), preFigs);
+            ourOwn  = fig;
+            try
+                ourOwn(end+1) = ancestor(progDlg, 'figure');
+            catch
+            end
             newFigs = setdiff(newFigs, ourOwn);
             if ~isempty(newFigs)
-                fprintf('Closing %d figure(s) opened by OSS-DBS during the run.\n', ...
-                    numel(newFigs));
+                fprintf('Closing %d figure(s) opened by OSS-DBS during the run.\n', numel(newFigs));
                 delete(newFigs);
             end
         catch cleanupErr
             warning('CapsulePredictor:figCleanup', ...
                 'Could not auto-close OSS-DBS figures: %s', cleanupErr.message);
         end
-        % Belt-and-suspenders final save: covers cancel, error, and any
-        % bookkeeping changes the per-row save might have missed.
-        saveTable();
+        saveTable();   % covers cancel, error and partial batches
         close(progDlg);
         setBusy(false);
     end
 
     function saveTable()
-        StimTable = fig.UserData.tbl.Data; %#ok<NASGU>
+        StimTable = fig.UserData.tbl.Data;
         save(tableFile, 'StimTable');
     end
 
     function setBusy(busy)
-        % uitable.Enable accepts only 'on'/'off'/'inactive', so use string
-        % literals rather than booleans (uibutton accepts both, table doesn't).
         if busy, state = 'off'; else, state = 'on'; end
         fig.UserData.runBtn.Enable     = state;
         fig.UserData.addBtn.Enable     = state;
         fig.UserData.delBtn.Enable     = state;
         fig.UserData.tbl.Enable        = state;
+        fig.UserData.fsDrop.Enable     = state;
         fig.UserData.verboseChk.Enable = state;
     end
 end
 
-function mask = editableMask(T)
-% Editable: stim parameters under user control.
-% Locked: PulseWidth_us (pinned to 60us; model not validated otherwise) and
-%         all output columns (PredictedProb / CI_lower / CI_upper / PLIC_*).
+
+function mask = editableMask(T, cols)
+% Editable: the stimulation inputs and the per-row FeatureSet. Locked:
+% PulseWidth_us (model trained at 60 us only), outputs and provenance.
 names = T.Properties.VariableNames;
-mask = true(1, numel(names));
-mask(ismember(names, {'PulseWidth_us','PredictedProb','CI_lower','CI_upper'})) = false;
-mask(startsWith(names, 'PLIC_'))                                = false;
+mask  = ismember(names, cols.input) & ~strcmp(names, 'PulseWidth_us');
 end

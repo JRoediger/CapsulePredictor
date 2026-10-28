@@ -19,15 +19,15 @@ options.stimSetMode = 0;
 options.orignative  = 1;
 options.groupmode   = 0;
 
-% Use a dedicated OSS-DBS environment pinned to the SFB-ELAINE/OSS-DBSv2
-% "StimFit" branch, instead of Lead-DBS's shared 'OSS-DBSv2' environment
-% (which has no branch/commit pin and gets silently reinstalled from
-% whatever is on OSS-DBS's default branch whenever Lead-DBS bumps its
-% env_version -- a reproducibility risk for anything relying on stable
-% PAM behavior). See ensure_stimfit_ossdbs_env.m (StimFit_v2/Helpers) for
-% details; ea_prepare_ossdbs.m uses this path directly via ea_ext_env,
-% bypassing ea_conda_env/ea_checkOSSDBSInstallv2 entirely.
-options.prefs.ext_oss_env = ensure_stimfit_ossdbs_env();
+% Dedicated OSS-DBS environment shared with StimFit (OSS-DBSv2 branch StimFit
+% @ ecd217b7 + numerics override), passed in memory only. Lead-DBS's
+% ea_prepare_ossdbs checks use_wsl and oss_bin_path BEFORE ext_oss_env, so a
+% user with WSL or a binary path configured in their own preferences would
+% otherwise never reach the pinned environment; both are overridden here in
+% memory. ea_prefs_user.m on disk is never touched. (Chat 2, 28 Oct 2026)
+options.prefs.ext_oss_env  = ensure_capsule_ossdbs_env();
+options.prefs.use_wsl      = false;
+options.prefs.oss_bin_path = 'None';
 
 % Every butenko_* field below is pinned explicitly so a colleague's prior
 % Lead-DBS preferences cannot leak into the run. Values mirror the
