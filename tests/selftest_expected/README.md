@@ -9,6 +9,6 @@ Consumed by `capsulePredictor_selftest.m`.
 
 The full-level file is keyed by the subject folder name plus the SHA-256 of the reconstruction `.mat`, so it only applies when the user points the self-test at exactly that reconstruction. For any other patient folder the full level checks invariants only (finite 1x10 features, probability inside its CI, probability increasing with amplitude) and writes a candidate file to `tempdir`.
 
-Tolerances (set from the 2.0.0 release validation, `docs/VALIDATION.md`): |dprob| <= 0.15 for every feature set (primary criterion); features: PAM 20 percentage points, VTA 35 percentage points, E-field 250 V/m, distance 1e-6 mm. The simulation-based engines reproduce the paper's predictions and contact ranking; feature values differ with the OSS-DBS build, lattice and axon seeding.
+Tolerances (set from the 0.2.0 release validation, `docs/VALIDATION.md`): |dprob| <= 0.15 for every feature set (primary criterion); features: PAM 20 percentage points, VTA 35 percentage points, E-field 250 V/m, distance 1e-6 mm. The simulation-based engines reproduce the paper's predictions and contact ranking; feature values differ with the OSS-DBS build, lattice and axon seeding.
 
 Apply-layer golden rows are not stored here: they live inside each `reference_data/models/<featureset>.mat` as `golden` (struct array with `feat` 1x10, `amplitude`, `prob`, `ci_low`, `ci_up`), exported by CapsPAM together with the model.

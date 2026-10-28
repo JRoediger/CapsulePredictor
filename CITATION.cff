@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite the accompanying paper (preferred-citation below) and this software release."
 title: "CapsulePredictor: A Lead-DBS add-on for predicting stimulation-induced motor contractions"
 type: software
-version: "2.0.0"
+version: "0.2.0"
 date-released: "2026-11-XX"
 license: "PolyForm-Noncommercial-1.0.0"
 repository-code: "https://github.com/JRoediger/CapsulePredictor"

@@ -14,7 +14,7 @@ function [fiber_max, info] = efield_reference_fiber_max(row, patientDir, ctx)
 %
 % Units: the 4D file of a 1.0 mA single-stimulation solve holds V/mm
 % (OSS-DBS E_field_Lattice.csv unit), so UNIT_SCALE = 1000 converts to V/m
-% and fiber_max_from_4d_nii re-applies the 1000 V/m clip. Found in the 2.0
+% and fiber_max_from_4d_nii re-applies the 1000 V/m clip. Found in the 0.2.0
 % release validation (docs/VALIDATION.md): without the scale every segment
 % read ~1/1000 of the training field.
 %
@@ -45,7 +45,7 @@ cacheFile = fullfile(ctx.cacheDir, sprintf('efield_ref_%s_%s.mat', ctx.sideTag, 
 if isfile(cacheFile)
     c = load(cacheFile);
     if isfield(c, 'fiber_max') && isequal(size(c.fiber_max), [10 100]) && strcmp(c.keyStr, keyStr) ...
-            && isfield(c, 'unit_scale') && c.unit_scale == UNIT_SCALE     % caches written before 2.0.0 (V/mm) are ignored
+            && isfield(c, 'unit_scale') && c.unit_scale == UNIT_SCALE     % caches written before 0.2.0 (V/mm) are ignored
         fiber_max = c.fiber_max;
         info = struct('label', c.label, 'nii', c.nii, 'cached', true, 'reference_mA', REF_MA, 'segment_order', 'natural');
         return

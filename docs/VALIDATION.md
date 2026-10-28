@@ -1,6 +1,6 @@
-# Release validation — CapsulePredictor 2.0.0
+# Release validation — CapsulePredictor 0.2.0
 
-Validation of the 2.0.0 feature engines against the training-time features and
+Validation of the 0.2.0 feature engines against the training-time features and
 the paper's predictions on two post-operative test leads, run on the validation
 workstation on 28 Oct 2026. Patient data never enter this repository; the leads
 are referred to as test lead A and test lead B.
@@ -9,8 +9,8 @@ are referred to as test lead A and test lead B.
 
 | Item | Value |
 |---|---|
-| CapsulePredictor | 2.0.0, branch `release-2.0` |
-| Environment string (`capsule_env_info`) | `2.0.0\|ossdbs@ecd217b7\|ngsolve@6.2.2601\|numpy@2.4.6\|neuron@8.2.7+` |
+| CapsulePredictor | 0.2.0, branch `release-0.2` |
+| Environment string (`capsule_env_info`) | `0.2.0\|ossdbs@ecd217b7\|ngsolve@6.2.2601\|numpy@2.4.6\|neuron@8.2.7+` |
 | OSS-DBSv2 | branch `StimFit`, commit `ecd217b7` (SFB-ELAINE/OSS-DBSv2), in `~/.leaddbs/miniforge/envs/ossdbsv2-stimfit` |
 | Lead-DBS | `C:\Matlab\Addons\leaddbs`, 3.2.1, commit `89ff5606c8c9225485fdedf9d7744ebc64539ee4` |
 | MATLAB | R2024a Update 1, headless (`matlab -batch`) |
@@ -67,12 +67,12 @@ Runtime 847–1072 s per row (median 925 s, 14–18 min).
 | A | 2 | 3 | 0.7448 | 0.8142 | 0.0694 | 14.6 |
 | A | 7 | 1 | 0.0211 | 0.0319 | 0.0108 | 10.0 |
 | A | 7 | 3 | 1.0000 | 1.0000 | 0.0000 | 9.8 |
-| B | 2 | 1 | error¹ | 0.0014 | — | — |
+| B | 2 | 1 | 0.0014 | 0.0014 | 0.0000 | 0.4² |
 | B | 2 | 3 | 0.2102 | 0.3205 | 0.1103 | 1.1 |
-| B | 7 | 1 | error¹ | 0.0014 | — | — |
+| B | 7 | 1 | 0.0014 | 0.0014 | 0.0000 | 0.7² |
 | B | 7 | 3 | 0.3933 | 0.3319 | 0.0614 | 7.5 |
 
-¹ Fixed during the validation, see "Deviations and causes" (3); rerun pending.
+² From the pipeline rerun after the fix of "Deviations and causes" (3); the first run of these two rows failed with a missing pathway file.
 
 The within-level order criterion cannot be assessed for `pam` with two contacts
 on different levels.
@@ -81,9 +81,8 @@ on different levels.
 
 The first run returned the same probability for every contact (efield 0.0003 /
 0.0139, vta 0.0100 / 0.2864 at 1 / 3 mA): the engine read the field in V/mm
-(see "Deviations and causes" (1)). After the fix the 16 already-solved fields
-were re-read with the corrected extractor (no re-solve; the pipeline rerun is
-pending):
+(see "Deviations and causes" (1)). After the fix all 64 rows were rerun through
+the pipeline (16 fresh solves, caches invalidated), with these results:
 
 | Feature set | mA | max \|Δp\| | rows with \|Δp\| > 0.05 | median \|Δfeature\| | max \|Δfeature\| |
 |---|---|---|---|---|---|
@@ -105,7 +104,7 @@ E-field solve, then cached per patient in
 
 ## Deviations and causes
 
-1. **E-field unit (fixed in 2.0.0).** OSS-DBS writes `E_field_Lattice.csv` in
+1. **E-field unit (fixed in 0.2.0).** OSS-DBS writes `E_field_Lattice.csv` in
    V/mm (only its own NIfTI export is scaled to V/m, `point_model.py`);
    Lead-DBS `ea_get_4Dfield_from_csv` copies the CSV values into the 4D NIfTI
    and clips components above 1000. The training exports were StimSets
@@ -125,7 +124,7 @@ E-field solve, then cached per patient in
    build explain the 2–11 % per-fibre differences. They are largest at
    3 mA close to the contact, where the model is steep, hence the |Δp| up to
    0.13 for `efield`. Distance features are grid-free and therefore exact.
-3. **`pam` rows at 1 mA on lead B failed with "Missing JSON" (fixed in 2.0.0).**
+3. **`pam` rows at 1 mA on lead B failed with "Missing JSON" (fixed in 0.2.0).**
    Lead-DBS pre-filters the connectome with a sphere of three times the
    Kuncel 2008 radius around the active contact (`ea_prepare_fibers` →
    `ea_filterfiber_stim`), about 6 mm at 1 mA and 11 mm at 3 mA. Segments
@@ -189,8 +188,5 @@ field deviations.
 
 ## Pending
 
-* Pipeline rerun of `efield`/`vta` (32 + 32 rows) and the two lead B `pam`
-  rows at 1 mA after the fixes; the tables above are then replaced by the
-  pipeline numbers.
 * Upstream smoke test against `netstim/leaddbs` develop (one `pam` and one
   `efield` row on lead A), recorded in `src/env/check_leaddbs_compat.m`.

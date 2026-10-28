@@ -23,7 +23,7 @@ function fs = stimtable_featuresets(key)
 % Runtime hints: the PAM figure is the one promised in Supplementary Text 2.
 % The E-field/VTA figure is an estimate (one OSS-DBS field solve, no axon
 % models) to be confirmed on the reference workstation in the integration
-% chat. Runtimes measured in the 2.0.0 release validation (docs/VALIDATION.md).
+% chat. Runtimes measured in the 0.2.0 release validation (docs/VALIDATION.md).
 
 persistent REG
 if isempty(REG)

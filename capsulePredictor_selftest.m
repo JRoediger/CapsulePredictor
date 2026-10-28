@@ -300,7 +300,7 @@ end
 
 function tol = default_feat_tol(featureset)
 switch featureset
-    % Tolerances from the 2.0.0 release validation (docs/VALIDATION.md): the
+    % Tolerances from the 0.2.0 release validation (docs/VALIDATION.md): the
     % simulation-based engines reproduce the paper's predictions and contact
     % ranking, not the feature values to the point, because OSS-DBS meshing,
     % lattice and axon seeding differ between builds. |dprob| <= 0.15 is the

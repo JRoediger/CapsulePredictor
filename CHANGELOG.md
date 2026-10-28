@@ -4,7 +4,10 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] – 2026-11-XX
+## [0.2.0] – 2026-11-XX
+
+Resubmission version (0.1 was the pre-publication beta); 1.0.0 follows at
+publication.
 
 Release accompanying the revised manuscript (Roediger et al., npj Digital
 Medicine). Everything a reviewer needs to run the tool should now work

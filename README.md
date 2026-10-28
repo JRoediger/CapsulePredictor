@@ -20,7 +20,7 @@ it computes one feature, passes the ten features through the published PCA
 loadings and generalized linear mixed-effects model (GLME), and returns the
 marginalised motor contraction probability with a 95 % confidence interval.
 
-Version 2.0.0 implements all four feature sets of the paper's ablation
+Version 0.2.0 implements all four feature sets of the paper's ablation
 analysis so that they can be selected, compared and evaluated in other
 centres:
 
@@ -31,7 +31,7 @@ centres:
 | `efield` | mean per-fibre peak electric-field magnitude [V/m] | OSS-DBS FEM only | ~1.5 min per contact configuration, then seconds |
 | `distance` | minimum Euclidean distance from the active contact to the segment [mm] | none | seconds |
 
-\* measured on the validation workstation in the 2.0.0 release validation
+\* measured on the validation workstation in the 0.2.0 release validation
 (`docs/VALIDATION.md`); the E-field solve is cached per contact configuration
 and shared by `vta` and `efield`.
 
@@ -286,7 +286,7 @@ the software release (see [CITATION.cff](CITATION.cff)):
 > activation predicts motor contractions in subthalamic deep brain
 > stimulation.* npj Digital Medicine (2026, in press).
 
-> Roediger J. CapsulePredictor v2.0.0 (2026). Zenodo.
+> Roediger J. CapsulePredictor v0.2.0 (2026). Zenodo.
 > https://doi.org/10.5281/zenodo.20025107
 
 The simulation engine and the host platform carry their own citations:

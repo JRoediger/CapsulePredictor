@@ -177,7 +177,7 @@ pins.numerics          = {'ngsolve',       '6.2.2601'; ...
 pins.neuron            = '8.2.7';
 pins.neuron_win_url    = sprintf(['https://github.com/neuronsimulator/nrn/releases/download/%s/' ...
                                   'nrn-%s.w64-mingw-py-39-310-311-312-313-setup.exe'], pins.neuron, pins.neuron);
-pins.bootstrap_version = '2.0.0';
+pins.bootstrap_version = '0.2.0';
 end
 
 function [mode, opts] = parse_args(varargin)
