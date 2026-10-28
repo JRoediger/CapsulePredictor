@@ -48,25 +48,82 @@ typical workstation. Results land in
 
 ## Prerequisites
 
-- Lead-DBS v3 develop branch (the OSS-DBS v2 entry point
-  `ea_genvat_butenko` is required).
-- MATLAB R2024a or newer (the GLME model was fit in R2024a).
-- A postoperative Lead-DBS BIDS subject derivative folder
-  (`.../derivatives/leaddbs/sub-XXX`) with a completed reconstruction.
-- An OSS-DBS environment configured per the Lead-DBS docs (WSL,
-  pre-compiled binaries, or a conda env named `OSS-DBSv2`).
+- MATLAB R2024a or newer with the Statistics and Machine Learning Toolbox.
+- Lead-DBS v3 (`develop` branch) on the MATLAB path, with SPM12. CapsulePredictor calls Lead-DBS's
+  headless OSS-DBS driver (`ea_genvat_butenko`) and records the Lead-DBS commit it ran with. It was
+  validated against the commits listed in `src/env/check_leaddbs_compat.m`; other commits produce a
+  warning, not an error.
+- `git` on the system PATH (used once, when the OSS-DBS environment is built).
+- Internet access for the first launch: miniforge (if Lead-DBS has not installed it yet), the pinned
+  OSS-DBSv2 commit, its Python dependencies and NEURON are downloaded (several GB, 10-30 min).
+- A postoperative Lead-DBS BIDS subject derivative folder (`.../derivatives/leaddbs/sub-XXX`) with a
+  completed reconstruction.
+- Windows, Linux or macOS. WSL and the pre-compiled OSS-DBS binaries are not supported; CapsulePredictor
+  always uses its own environment, regardless of the OSS-DBS settings in your Lead-DBS preferences.
 
 ## Installation
 
-1. Clone or copy this repository to any local path.
-2. Make sure Lead-DBS v3 (develop) is on your MATLAB path. The first call to
-   `capsulePredictor` automatically copies the bundled `PLIC_Sahin2026`
-   connectome into `<leaddbs>/connectomes/dMRI_MultiTract/PLIC_Sahin2026/`.
-3. `cd` into the cloned folder, then run:
+1. Clone this repository to any local path.
+2. In MATLAB, with Lead-DBS on the path:
    ```matlab
+   cd <path-to-CapsulePredictor>
    setupPath
+   ensure_capsule_ossdbs_env      % one-time: builds the pinned OSS-DBS environment (idempotent, resumable)
+   capsulePredictor_selftest      % seconds: verifies Lead-DBS, the environment and the model
    ```
-   This adds the toolbox folders to your MATLAB path for the current session.
+   `ensure_capsule_ossdbs_env` is also called automatically on the first run, so step 2 can be skipped;
+   running it explicitly shows the progress of the download.
+3. On first launch the bundled `PLIC_Sahin2026` tract is copied into
+   `<leaddbs>/connectomes/dMRI_MultiTract/`.
+
+What gets installed where:
+
+| Component | Location | Shared with |
+|---|---|---|
+| miniforge | `~/.leaddbs/miniforge` (Lead-DBS's own installer and location) | Lead-DBS |
+| OSS-DBSv2 environment, pinned to commit `ecd217b7` (branch `StimFit`) with ngsolve/netgen 6.2.2601, netgen-occt 7.8.1, numpy 2.4.6 | `~/.leaddbs/miniforge/envs/ossdbsv2-stimfit` | StimFit (same pins) |
+| NEURON 8.2.7 | Windows: `~/.leaddbs/neuron` (Lead-DBS's location); Linux/macOS: inside the environment | Lead-DBS (Windows) |
+| Environment stamp | `<env>/capsule_env_stamp.json` | - |
+
+Lead-DBS's own `ossdbsv2` environment and its preference files are never modified. The environment
+path is passed to Lead-DBS in memory (`options.prefs.ext_oss_env`) for each run.
+
+Why a pinned environment: Lead-DBS installs OSS-DBSv2 unpinned and recreates its environment when it
+bumps its own version tag. The model was trained on pathway activation tables from a fixed OSS-DBS
+state; the pin keeps predictions reproducible. The numerics override is required because the pinned
+commit's declared `ngsolve==6.2.2307` returns spatially constant fields with numpy 2.x.
+
+## Self-test
+
+```matlab
+capsulePredictor_selftest                  % quick: seconds, no patient data
+capsulePredictor_selftest('full', patientDir)   % ~30 min, runs every feature set end-to-end
+```
+
+The quick level checks the Lead-DBS entry points CapsulePredictor calls, the `ext_oss_env` hook,
+the environment against its pins, the per-segment feature aggregation against a stored golden vector and
+the prediction layer against golden rows embedded in each model file. The full level additionally
+verifies that Lead-DBS actually routes OSS-DBS to the pinned environment and runs two amplitudes per
+feature set on the given patient. If the patient is one of the reference reconstructions listed in
+`tests/selftest_expected/`, outputs are compared with tolerances; otherwise structural invariants are
+checked. The full level writes into `<patient>/stimulations/native/CapsulePredictor_selftest_*` and
+removes those folders afterwards; it never touches `StimTable.mat`.
+
+Every StimTable row records its provenance (`ToolboxVersion`, `ModelHash`, `EnvVersion`,
+`LeadDBSCommit`, `Timestamp`), and each OSS-DBS run folder gets a `capsule_provenance.json`. Please
+include these when reporting an issue.
+
+## Uninstall
+
+```matlab
+capsule_env_uninstall                        % removes the pinned environment and the CapsulePredictor MATLAB preference
+capsule_env_uninstall('What', 'all')         % also removes the PLIC_Sahin2026 copy inside Lead-DBS
+capsule_env_uninstall('DryRun', true)        % lists what would be removed
+```
+
+NEURON is left in place by default because Lead-DBS's own OSS-DBS uses it; pass `'Neuron', true` to
+remove it as well. StimFit shares the pinned environment and rebuilds it on its next run. Delete the
+cloned folder to finish. Nothing is removed from Lead-DBS's preferences or from patient folders.
 
 ## Usage
 

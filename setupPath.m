@@ -4,9 +4,14 @@ function setupPath()
 % Usage: run once per MATLAB session before calling capsulePredictor.
 
 here = fileparts(mfilename('fullpath'));
+addpath(here);                               % capsulePredictor_selftest.m
 addpath(fullfile(here, 'src'));
+addpath(fullfile(here, 'src', 'env'));       % environment bootstrap, compatibility check, provenance
+if isfolder(fullfile(here, 'src', 'features'))  % feature engines (Chat 1); absent until that work lands
+    addpath(fullfile(here, 'src', 'features'));
+end
 addpath(fullfile(here, 'src', 'helpers'));
 addpath(fullfile(here, 'src', 'gui'));
 addpath(fullfile(here, 'reference_data'));
-fprintf('CapsulePredictor: paths added.\n');
+fprintf('CapsulePredictor %s: paths added. Run capsulePredictor_selftest to verify the installation.\n', capsule_version());
 end

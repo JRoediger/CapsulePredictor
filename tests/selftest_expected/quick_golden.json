@@ -1,0 +1,19 @@
+{
+  "_comment": "Data-free golden vector for extract_plic_activations + apply_diameter_weighting. percent_activated(s,k) = 10*s + k for diameter sample s=1..9 (2..10 um) and segment k=1..10; percent_damaged(k) = 5*k. survived = activated / (0.01*(100-damaged)), clipped to [0,100]; Firmin weights from reference_data/FirminLilacHistogram.mat with bin edges at the midpoints of 2:10. Expected values computed independently in Python (2026-10-28) and to be confirmed in MATLAB before freezing.",
+  "diameters_um": [2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "percent_damaged": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
+  "percent_activated": [
+    [11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+    [21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    [31, 32, 33, 34, 35, 36, 37, 38, 39, 40],
+    [41, 42, 43, 44, 45, 46, 47, 48, 49, 50],
+    [51, 52, 53, 54, 55, 56, 57, 58, 59, 60],
+    [61, 62, 63, 64, 65, 66, 67, 68, 69, 70],
+    [71, 72, 73, 74, 75, 76, 77, 78, 79, 80],
+    [81, 82, 83, 84, 85, 86, 87, 88, 89, 90],
+    [91, 92, 93, 94, 95, 96, 97, 98, 99, 100]
+  ],
+  "firmin_weights": [0.881999769079782, 0.052534349382288, 0.018242697148135, 0.012123311395913, 0.011776931070315, 0.00600392564369, 0.00369472347304, 0.004964784666898, 0.008659508139938],
+  "expected_wPAM": [15.039104515705652, 16.96647808182277, 19.079850852706905, 21.43257129661706, 24.085748373936852, 27.08628168967626, 30.529961898164228, 34.507562637108926, 39.12271310262308, 44.61378593695882],
+  "tol": 1e-9
+}

@@ -1,0 +1,313 @@
+function result = capsulePredictor_selftest(level, patientDir, varargin)
+% CAPSULEPREDICTOR_SELFTEST  Install self-test with two levels.
+%
+%   capsulePredictor_selftest                    == 'quick'
+%   capsulePredictor_selftest('quick')           seconds, no patient data:
+%       1. Lead-DBS compatibility (static), 2. pinned environment present and at the pins,
+%       3. feature aggregation against stored golden vectors (synthetic OSS-DBS JSONs written to tempdir),
+%       4. apply layer against the golden rows embedded in each model file (bit-level, 1e-10).
+%   capsulePredictor_selftest('full', patientDir)   ~30 min, needs a Lead-DBS BIDS subject folder:
+%       quick +  5. dynamic ext_oss_env hook (ea_prepare_ossdbs returns our env),
+%                6. end-to-end rows per feature set (pam, vta, efield, distance) through the same
+%                   functions the GUI uses. If tests/selftest_expected/<fingerprint>.json exists for
+%                   this patient, outputs are compared with tolerances; otherwise invariants are checked
+%                   and a candidate expected file is written to tempdir for the maintainer to promote.
+%   ... = capsulePredictor_selftest(..., 'FeatureSets', {'pam','distance'}, 'Keep', true, 'Throw', false)
+%
+% result: struct with .ok, .level, .checks (table name/status/detail/seconds), .report (compat report),
+%         .expected_candidate (path, full level without stored expectations only)
+%
+% Guarantees: the quick level writes only to tempdir. The full level writes OSS-DBS runs into
+% <patient>/stimulations/native/CapsulePredictor_selftest_<timestamp>/ (deleted afterwards unless
+% 'Keep') and never touches the patient's StimTable.mat or any Lead-DBS preference.
+
+if nargin < 1 || isempty(level), level = 'quick'; end
+if nargin < 2, patientDir = ''; end
+level = lower(level);
+assert(any(strcmp(level, {'quick', 'full'})), 'level must be ''quick'' or ''full''');
+if strcmp(level, 'full')
+    assert(~isempty(patientDir) && isfolder(patientDir), 'full level needs an existing patient folder');
+end
+p = inputParser;
+p.addParameter('FeatureSets', {'pam', 'vta', 'efield', 'distance'}, @iscellstr);
+p.addParameter('Keep', false, @islogical);
+p.addParameter('Throw', true, @islogical);
+p.parse(varargin{:});
+o = p.Results;
+
+root = fileparts(mfilename('fullpath'));
+expectedDir = fullfile(root, 'tests', 'selftest_expected');
+C = {};   % name, status, detail, seconds
+
+fprintf('\n=== CapsulePredictor %s self-test (%s) ===\n', capsule_version(), level);
+
+%% 1 compat --------------------------------------------------------------
+t = tic;
+try
+    rep = check_leaddbs_compat('Quiet', true);
+    if rep.ok
+        C(end+1, :) = {'leaddbs_compat', 'pass', sprintf('%d warning(s); Lead-DBS %s %s', rep.nwarn, rep.leaddbs_version, rep.leaddbs_commit(1:min(9, end))), toc(t)};
+    else
+        bad = rep.checks(strcmp(rep.checks.status, 'fail'), :);
+        C(end+1, :) = {'leaddbs_compat', 'fail', strjoin(strcat(bad.name, ': ', bad.detail), '; '), toc(t)};
+    end
+catch ME
+    rep = [];
+    C(end+1, :) = {'leaddbs_compat', 'fail', ME.message, toc(t)};
+end
+
+%% 2 environment --------------------------------------------------------
+t = tic;
+envPath = '';
+try
+    envPath = ensure_capsule_ossdbs_env('check', 'Force', true);
+    info = capsule_env_info('EnvPath', envPath);
+    C(end+1, :) = {'environment', 'pass', info.EnvVersion, toc(t)};
+catch ME
+    C(end+1, :) = {'environment', 'fail', strrep(ME.message, newline, ' '), toc(t)};
+end
+
+%% 3 feature aggregation golden ------------------------------------------
+t = tic;
+try
+    g = jsondecode(fileread(fullfile(expectedDir, 'quick_golden.json')));
+    tmp = fullfile(tempdir, ['capsule_selftest_', char(java.util.UUID.randomUUID)]);
+    mkdir(tmp);
+    cleanupTmp = onCleanup(@() rmdir(tmp, 's'));
+    romans = {'I','II','III','IV','V','VI','VII','VIII','IX','X'};
+    for k = 1:10
+        for s = 1:9
+            j = struct('percent_activated', g.percent_activated(s, k), 'percent_damaged', g.percent_damaged(k));
+            fid = fopen(fullfile(tmp, sprintf('Pathway_status_Seg_%s_right_%d.json', romans{k}, s)), 'w');
+            fprintf(fid, '%s', jsonencode(j)); fclose(fid);
+        end
+    end
+    wPAM = extract_plic_activations(tmp, 'rh');
+    err = max(abs(wPAM(:) - g.expected_wPAM(:)));
+    % apply_diameter_weighting invariants: weights sum to one, constant input stays constant
+    w1 = apply_diameter_weighting(ones(9, 10) * 37, 2:10);
+    if err <= g.tol && max(abs(w1 - 37)) < 1e-12
+        C(end+1, :) = {'feature_aggregation', 'pass', sprintf('max |dwPAM| = %.2e', err), toc(t)};
+    else
+        C(end+1, :) = {'feature_aggregation', 'fail', sprintf('max |dwPAM| = %.2e (tol %.1e)', err, g.tol), toc(t)};
+    end
+catch ME
+    C(end+1, :) = {'feature_aggregation', 'fail', ME.message, toc(t)};
+end
+
+%% 4 apply layer golden rows ---------------------------------------------
+t = tic;
+models = dir(fullfile(root, 'reference_data', 'models', '*.mat'));
+if isempty(models)
+    C(end+1, :) = {'apply_layer', 'skip', 'reference_data/models/*.mat not present yet (Chat 1 deliverable)', toc(t)};
+end
+for m = 1:numel(models)
+    name = erase(models(m).name, '.mat');
+    try
+        model = load(fullfile(models(m).folder, models(m).name));
+        if ~isfield(model, 'golden') || isempty(model.golden)
+            C(end+1, :) = {['apply_layer:', name], 'skip', 'no golden rows in the model file', toc(t)}; %#ok<AGROW>
+            continue
+        end
+        worst = 0;
+        for r = 1:numel(model.golden)
+            gr = model.golden(r);
+            [prob, lo, up] = predict_capsule(gr.feat, gr.amplitude, model);
+            worst = max([worst, abs(prob - gr.prob), abs(lo - gr.ci_low), abs(up - gr.ci_up)]);
+        end
+        if worst <= 1e-10
+            C(end+1, :) = {['apply_layer:', name], 'pass', sprintf('%d rows, max |dp| = %.1e', numel(model.golden), worst), toc(t)}; %#ok<AGROW>
+        else
+            C(end+1, :) = {['apply_layer:', name], 'fail', sprintf('max |dp| = %.2e > 1e-10', worst), toc(t)}; %#ok<AGROW>
+        end
+    catch ME
+        C(end+1, :) = {['apply_layer:', name], 'fail', ME.message, toc(t)}; %#ok<AGROW>
+    end
+end
+
+result.expected_candidate = '';
+
+%% full level ------------------------------------------------------------
+if strcmp(level, 'full') && ~isempty(envPath)
+    % 5 dynamic hook + electrode
+    t = tic;
+    try
+        rep = check_leaddbs_compat('PatientDir', patientDir, 'EnvPath', envPath, 'Quiet', true);
+        dyn = rep.checks(ismember(rep.checks.name, {'ext_oss_env_hook_dynamic', 'electrode_model'}), :);
+        if all(strcmp(dyn.status, 'pass'))
+            C(end+1, :) = {'ext_oss_env_hook_dynamic', 'pass', strjoin(dyn.detail', '; '), toc(t)};
+        else
+            C(end+1, :) = {'ext_oss_env_hook_dynamic', 'fail', strjoin(dyn.detail', '; '), toc(t)};
+        end
+    catch ME
+        C(end+1, :) = {'ext_oss_env_hook_dynamic', 'fail', ME.message, toc(t)};
+    end
+
+    % 6 end-to-end rows
+    fp = patient_fingerprint(patientDir);
+    expFile = fullfile(expectedDir, [fp, '.json']);
+    haveExpected = isfile(expFile);
+    if haveExpected
+        E = jsondecode(fileread(expFile));
+        rows = E.rows;
+        fprintf('Stored expectations found for %s (%s).\n', fp, E.created);
+    else
+        rows = default_rows(patientDir, o.FeatureSets);
+        fprintf('No stored expectations for %s: invariants only; a candidate file will be written.\n', fp);
+    end
+    runLabel = sprintf('CapsulePredictor_selftest_%s', char(datetime('now', 'Format', 'yyyyMMddHHmmss')));
+    outRows = rows;
+    for r = 1:numel(rows)
+        row = rows(r);
+        t = tic;
+        name = sprintf('e2e:%s:%s:%.2fmA', row.featureset, row.hemisphere, row.amplitude);
+        try
+            % --- interface contract (Chat 1 / Chat 3 deliverables) ---------------------------
+            ctx = prepare_patient_context(patientDir, row.hemisphere);
+            ctx.options.prefs.ext_oss_env = envPath;
+            stimRow = row_to_stimrow(row, ctx);
+            stimLabel = sprintf('%s_r%02d', runLabel, r);
+            switch row.featureset
+                case 'pam',      feat = compute_feature_pam(stimRow, stimLabel, patientDir, ctx);
+                case 'efield',   feat = compute_feature_efield(stimRow, stimLabel, patientDir, ctx);
+                case 'vta',      feat = compute_feature_vta(stimRow, stimLabel, patientDir, ctx);
+                case 'distance', feat = compute_feature_distance(stimRow, patientDir, ctx);
+            end
+            model = load(fullfile(root, 'reference_data', 'models', [row.featureset, '.mat']));
+            [prob, lo, up] = predict_capsule(feat, row.amplitude, model);
+            outRows(r).result = struct('prob', prob, 'ci_low', lo, 'ci_up', up, 'feat', feat(:)');
+            % invariants
+            assert(all(isfinite(feat)) && numel(feat) == 10, 'feature vector not finite 1x10');
+            assert(prob >= 0 && prob <= 1 && lo <= prob && prob <= up, 'probability / CI out of order');
+            if haveExpected
+                dp = abs(prob - row.expected.prob);
+                df = max(abs(feat(:) - row.expected.feat(:)));
+                if dp <= row.tol.prob && df <= row.tol.feat_abs
+                    C(end+1, :) = {name, 'pass', sprintf('p=%.3f (|dp|=%.3f), max|dfeat|=%.2f', prob, dp, df), toc(t)}; %#ok<AGROW>
+                else
+                    C(end+1, :) = {name, 'fail', sprintf('p=%.3f vs %.3f (tol %.3f); max|dfeat|=%.2f (tol %.2f)', prob, row.expected.prob, row.tol.prob, df, row.tol.feat_abs), toc(t)}; %#ok<AGROW>
+                end
+            else
+                C(end+1, :) = {name, 'pass', sprintf('p=%.3f [%.3f, %.3f], invariants only', prob, lo, up), toc(t)}; %#ok<AGROW>
+            end
+        catch ME
+            C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+        end
+    end
+    % monotonicity across amplitudes within a feature set (warn only)
+    for fs = unique({rows.featureset})
+        sel = find(strcmp({outRows.featureset}, fs{1}) & arrayfun(@(x) isfield(x, 'result') && ~isempty(x.result), outRows));
+        if numel(sel) >= 2
+            [~, ord] = sort([outRows(sel).amplitude]);
+            pr = arrayfun(@(x) x.result.prob, outRows(sel(ord)));
+            if any(diff(pr) < -1e-9)
+                C(end+1, :) = {['monotonic:', fs{1}], 'warn', sprintf('p not increasing with amplitude: %s', mat2str(pr, 3)), 0}; %#ok<AGROW>
+            end
+        end
+    end
+    if ~haveExpected
+        cand.fingerprint = fp;
+        cand.subject = subject_id(patientDir);
+        cand.created = char(datetime('now', 'Format', 'yyyy-MM-dd''T''HH:mm:ss'));
+        cand.leaddbs_commit = ''; cand.env_version = '';
+        try
+            pinfo = capsule_env_info('EnvPath', envPath);
+            cand.leaddbs_commit = pinfo.LeadDBSCommit; cand.env_version = pinfo.EnvVersion;
+        catch
+        end
+        cand.rows = outRows;
+        for r = 1:numel(cand.rows)
+            if isfield(cand.rows(r), 'result') && ~isempty(cand.rows(r).result)
+                cand.rows(r).expected = cand.rows(r).result;
+            end
+            cand.rows(r).tol = struct('prob', 0.02, 'feat_abs', default_feat_tol(cand.rows(r).featureset));
+        end
+        cand.rows = rmfield(cand.rows, 'result');
+        result.expected_candidate = fullfile(tempdir, [fp, '.json']);
+        fid = fopen(result.expected_candidate, 'w'); fprintf(fid, '%s', jsonencode(cand, 'PrettyPrint', true)); fclose(fid);
+        fprintf('Candidate expectation file written to %s (copy into tests/selftest_expected/ to freeze it).\n', result.expected_candidate);
+    end
+    if ~o.Keep
+        d = dir(fullfile(patientDir, 'stimulations', 'native', [runLabel, '*']));
+        for i = 1:numel(d)
+            try
+                rmdir(fullfile(d(i).folder, d(i).name), 's');
+            catch
+            end
+        end
+    end
+end
+
+%% report -----------------------------------------------------------------
+T = cell2table(C, 'VariableNames', {'name', 'status', 'detail', 'seconds'});
+fprintf('\n');
+for i = 1:height(T)
+    fprintf('  [%-4s] %-34s %s (%.1fs)\n', upper(T.status{i}), T.name{i}, T.detail{i}, T.seconds(i));
+end
+result.level  = level;
+result.checks = T;
+result.report = rep;
+result.ok     = ~any(strcmp(T.status, 'fail'));
+if result.ok
+    fprintf('\nSELF-TEST PASSED (%d checks, %d skipped, %d warnings)\n\n', height(T), sum(strcmp(T.status, 'skip')), sum(strcmp(T.status, 'warn')));
+else
+    fprintf('\nSELF-TEST FAILED (%d of %d checks)\n\n', sum(strcmp(T.status, 'fail')), height(T));
+    if o.Throw
+        error('capsulePredictor_selftest:failed', 'See the table above.');
+    end
+end
+end
+
+%% ======================================================================
+function fp = patient_fingerprint(patientDir)
+% subject folder name + SHA-256 of the reconstruction file: the expectations are only valid
+% for exactly this reconstruction.
+recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
+recoFiles = recoFiles(~startsWith({recoFiles.name}, '.'));
+md = java.security.MessageDigest.getInstance('SHA-256');
+fid = fopen(fullfile(recoFiles(1).folder, recoFiles(1).name), 'r'); b = fread(fid, inf, 'uint8=>uint8'); fclose(fid);
+md.update(b);
+h = lower(reshape(dec2hex(typecast(md.digest(), 'uint8'), 2)', 1, []));
+fp = [subject_id(patientDir), '_', h(1:12)];
+end
+
+function id = subject_id(patientDir)
+[~, id] = fileparts(strip(patientDir, 'right', filesep));
+end
+
+function rows = default_rows(patientDir, featureSets)
+% Two amplitudes on contact 2 of the first hemisphere with a reconstruction; one row per feature
+% set and amplitude. Fast feature sets first so a failure surfaces early. 1.0 mA is included because
+% the E-field and VTA engines run their own OSS-DBS configuration (calcPAM=0, calcVAT=1) at 1.0 mA.
+recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
+recon = load(fullfile(recoFiles(1).folder, recoFiles(1).name));
+hemi = 'right';
+if isempty(recon.reco.props(1).elmodel), hemi = 'left'; end
+order = {'distance', 'efield', 'vta', 'pam'};
+featureSets = order(ismember(order, featureSets));
+rows = struct('featureset', {}, 'hemisphere', {}, 'amplitude', {}, 'contact', {}, 'ipg', {}, 'pulsewidth', {});
+for fs = featureSets
+    for amp = [1.0 3.0]
+        rows(end+1) = struct('featureset', fs{1}, 'hemisphere', hemi, 'amplitude', amp, 'contact', 2, 'ipg', 100, 'pulsewidth', 60); %#ok<AGROW>
+    end
+end
+end
+
+function tol = default_feat_tol(featureset)
+switch featureset
+    case 'pam',      tol = 2.0;     % percent activation points; OSS-DBS meshing is not bit-reproducible
+    case 'vta',      tol = 2.0;     % percent of fibres
+    case 'efield',   tol = 5.0;     % V/m
+    case 'distance', tol = 1e-6;    % mm, pure geometry
+end
+end
+
+function stimRow = row_to_stimrow(row, ctx)
+% Builds the StimTable-shaped row the feature engines expect (interface contract), monopolar.
+n = ctx.numContacts;
+contacts = zeros(1, n);
+contacts(row.contact) = -100;
+vars = [{'Hemisphere', 'Amplitude_mA', 'PulseWidth_us', 'IPG'}, arrayfun(@(k) sprintf('c%d', k), 1:n, 'UniformOutput', false)];
+vals = [{categorical(string(row.hemisphere), {'left', 'right'}), row.amplitude, row.pulsewidth, row.ipg}, num2cell(contacts)];
+stimRow = cell2table(vals, 'VariableNames', vars);
+end
