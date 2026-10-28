@@ -1,78 +1,165 @@
-function [prob, ciLow, ciUp] = predict_capsule(wPAM, amplitude, model)
-% PREDICT_CAPSULE  Predict motor side-effect probability + 95% CI (postop).
+function [prob, ciLow, ciUp, info] = predict_capsule(feat, amplitude, model)
+% PREDICT_CAPSULE  Postoperative motor side-effect probability + 95% CI from
+% a compact CapsPAM model (pam / vta / efield / distance).
 %
-% Builds the design matrix directly from the compact model's coefficient
-% name list (same approach as CapsPAM's predict_core.m/build_design), then
-% computes a link-scale Wald CI via the delta method using model.glme_cov.
-% This avoids depending on a live GeneralizedLinearMixedModel object, whose
-% .Variables property embeds the full (patient-level) training table.
-% cond is pinned to 1 (postoperative) — this toolbox is validated for
-% postop electrodes only.
+%   [prob, ciLow, ciUp, info] = predict_capsule(feat, amplitude, model)
 %
 % Inputs
-%   wPAM      - (1 x 10) Firmin-weighted PAM activation per CST segment in
-%               natural segment order (Seg_I -> wPAM(1), ..., Seg_X -> wPAM(10)).
-%               The trained-model PCA basis is in reverse order (CSTd_1 = Seg_X,
-%               ..., CSTd_10 = Seg_I); the flip is applied inside this function.
-%   amplitude - scalar amplitude in mA.
-%   model     - struct loaded from trained_model.mat (compact schema, see
-%               CapsPAM README) with fields:
-%                 .glme_coef       (p x 1)  fixed-effect estimates
-%                 .glme_coef_names (p x 1)  cell array of coefficient names
-%                 .glme_cov        (p x p)  covariance of the estimates
-%                 .pca_coeff       (10 x 4) PCA loading matrix
-%                 .pca_mu          (1 x 10) PCA mean vector
+%   feat      - (1 x 10) feature vector in NATURAL segment order
+%               (Seg_I -> feat(1), ..., Seg_X -> feat(10)), as returned by the
+%               feature engines in src/features/. Units per feature set:
+%               pam/vta percent, efield V/m, distance mm.
+%   amplitude - scalar stimulation amplitude [mA]
+%   model     - struct from reference_data/models/<featureset>.mat:
+%               feature_set, glme_coef, glme_coef_names, glme_cov, re_cov,
+%               re_cov_names, marginalizeRE, marginalize_method, pca_coeff,
+%               pca_mu, feature_recipe, metadata, golden
 %
 % Outputs
-%   prob, ciLow, ciUp  - all scalars in [0,1].
+%   prob, ciLow, ciUp - scalars in [0, 1]
+%   info              - struct: eta, se, eta_ci, re_var, pca_scores,
+%                       feature_set, ci_quantile, df
+%
+% What happens, in the order CapsPAM does it (predict_core.m,
+% run_looAnalysis.m / marginalise_over_re):
+%   1. Segment order: the model's PCA basis is in CapsPAM's CSTd order,
+%      CSTd_k = Seg_(11-k); feat is flipped before projection. This is the
+%      convention of CapsulePredictor 1.x and is kept unchanged.
+%   2. PCA scores = (feat_cstd - pca_mu) * pca_coeff.
+%   3. Design row built from glme_coef_names with cond pinned to 1
+%      (postoperative); eta = x * glme_coef; se = sqrt(x * glme_cov * x').
+%   4. Link-scale CI: eta +/- q * se, with q = tinv(0.975, residual_df) or
+%      norminv(0.975), whichever metadata.ci_quantile says reproduces
+%      MATLAB's predict(glme, ..., 'Conditional', false) on the training
+%      fit (recorded by CapsPAM's export script).
+%   5. Population-average probability: eta and both bounds are integrated
+%      over the (cond|hemID) random effect, variance
+%      v = Psi11 + 2*Psi12 + Psi22 at cond = 1, by 40-node Gauss-Hermite
+%      quadrature. This is the quantity the paper reports for a new patient;
+%      evaluating at a zero random effect would be too extreme.
+%
+% The function is pure MATLAB, needs no toolbox beyond Statistics
+% (tinv/norminv) and no Lead-DBS.
 
-assert(isvector(wPAM) && numel(wPAM) == 10, 'wPAM must be 1x10');
-assert(isscalar(amplitude), 'amplitude must be scalar');
+assert(isnumeric(feat) && isvector(feat) && numel(feat) == 10, 'feat must be a 1x10 numeric vector (Seg_I..Seg_X)');
+assert(isscalar(amplitude) && isfinite(amplitude) && amplitude >= 0, 'amplitude must be a non-negative scalar [mA]');
+required = {'glme_coef', 'glme_coef_names', 'glme_cov', 'pca_coeff', 'pca_mu', 're_cov'};
+for r = required
+    assert(isfield(model, r{1}), 'model is missing field "%s"', r{1});
+end
+if any(isnan(feat))
+    % Feature engine declined the row (e.g. multi-contact distance). Propagate.
+    prob = NaN; ciLow = NaN; ciUp = NaN;
+    info = struct('eta', NaN, 'se', NaN, 'eta_ci', [NaN NaN], 're_var', NaN, 'pca_scores', nan(1, size(model.pca_coeff, 2)), ...
+        'feature_set', local_feature_set(model), 'ci_quantile', '', 'df', NaN);
+    return
+end
 
-% Flip segment order -> CSTd basis: CSTd_k = Seg_(11-k).
-wPAM_cstd = fliplr(wPAM(:)');
-pam_pc = (wPAM_cstd - model.pca_mu) * model.pca_coeff;
+COND = 1;   % postoperative; this toolbox is validated for postop electrodes only
 
-% Build the one-row design vector in the order of model.glme_coef_names
-% (cond pinned to 1 -- postoperative).
-names = model.glme_coef_names;
-p = numel(names);
+% 1-2. Segment order flip + PCA projection (CSTd_k = Seg_(11-k)).
+feat_cstd  = fliplr(double(feat(:)'));
+pca_scores = (feat_cstd - double(model.pca_mu(:)')) * model.pca_coeff;
+
+% 3. Design row and linear predictor.
+x   = local_design_row(model.glme_coef_names, COND, double(amplitude), pca_scores);
+eta = x * model.glme_coef(:);
+se  = sqrt(x * model.glme_cov * x');
+
+% 4. Link-scale CI quantile (reproduces the paper's predict() intervals).
+alpha = 0.05; qtag = 'z'; df = NaN;
+if isfield(model, 'metadata')
+    if isfield(model.metadata, 'ci_alpha') && ~isempty(model.metadata.ci_alpha), alpha = model.metadata.ci_alpha; end
+    if isfield(model.metadata, 'ci_quantile') && ~isempty(model.metadata.ci_quantile), qtag = char(model.metadata.ci_quantile); end
+    if isfield(model.metadata, 'residual_df'), df = double(model.metadata.residual_df); end
+end
+if strcmp(qtag, 't')
+    assert(isfinite(df) && df > 0, 'model.metadata.residual_df needed for the t quantile');
+    q = tinv(1 - alpha/2, df);
+else
+    q = norminv(1 - alpha/2);
+end
+etaLo = eta - q * se;
+etaHi = eta + q * se;
+
+% 5. Marginalise over the hemisphere random effect.
+use_marg = ~isempty(model.re_cov) && (~isfield(model, 'marginalizeRE') || logical(model.marginalizeRE));
+if use_marg
+    P = model.re_cov;
+    assert(isequal(size(P), [2 2]), 're_cov must be 2x2 [(Intercept), cond]');
+    v = P(1,1) + 2*COND*P(1,2) + COND^2*P(2,2);
+    prob  = local_gh(eta,   v);
+    ciLow = local_gh(etaLo, v);
+    ciUp  = local_gh(etaHi, v);
+else
+    warning('predict_capsule:noMarginalisation', ...
+        'Model carries no random-effects covariance; probabilities are evaluated at a zero random effect and will be too extreme.');
+    v = 0;
+    prob  = 1 / (1 + exp(-eta));
+    ciLow = 1 / (1 + exp(-etaLo));
+    ciUp  = 1 / (1 + exp(-etaHi));
+end
+
+info = struct('eta', eta, 'se', se, 'eta_ci', [etaLo etaHi], 're_var', v, 'pca_scores', pca_scores, ...
+    'feature_set', local_feature_set(model), 'ci_quantile', qtag, 'df', df);
+end
+
+
+function x = local_design_row(coef_names, cond, amplitude, pca_scores)
+% One design row in the order of coef_names. Supports '(Intercept)', 'cond',
+% 'Amplitude', 'PCAtract_<k>' and colon-separated interactions of those, in
+% any order (MATLAB names them 'Amplitude:cond', 'cond:PCAtract_1', ...).
+p = numel(coef_names);
 x = ones(1, p);
 for j = 1:p
-    name = names{j};
-    if strcmp(name, '(Intercept)')
-        continue;
-    end
+    name = char(coef_names{j});
+    if strcmp(name, '(Intercept)'), continue; end
     parts = strsplit(name, ':');
     v = 1;
     for k = 1:numel(parts)
-        v = v * eval_term(parts{k}, amplitude, pam_pc);
+        v = v * local_term(parts{k}, cond, amplitude, pca_scores);
     end
     x(j) = v;
 end
-
-% Link-scale linear predictor + Wald CI via the delta method.
-eta   = x * model.glme_coef;
-se    = sqrt(x * model.glme_cov * x');
-z     = norminv(0.975);   % 95% CI
-etaLo = eta - z * se;
-etaHi = eta + z * se;
-
-prob  = 1 / (1 + exp(-eta));
-ciLow = 1 / (1 + exp(-etaLo));
-ciUp  = 1 / (1 + exp(-etaHi));
 end
 
 
-function v = eval_term(name, amplitude, pam_pc)
+function v = local_term(name, cond, amplitude, pca_scores)
 if strcmp(name, 'cond')
-    v = 1;   % postoperative, pinned
+    v = double(cond);
 elseif strcmp(name, 'Amplitude')
     v = amplitude;
 elseif startsWith(name, 'PCAtract_')
     k = str2double(name(10:end));
-    v = pam_pc(k);
+    assert(k >= 1 && k <= numel(pca_scores), 'PCAtract_%d exceeds the PCA basis', k);
+    v = pca_scores(k);
 else
     error('predict_capsule:unknownTerm', 'Unknown predictor term "%s".', name);
 end
+end
+
+
+function p = local_gh(eta, v)
+% E_b[ logistic(eta + b) ], b ~ N(0, v), by 40-node Gauss-Hermite quadrature.
+% Node/weight construction and summation order are identical to CapsPAM's
+% predict_core/marginalise_eta and run_looAnalysis/local_gh, so the result
+% is bit-identical to the paper's pipeline.
+n = 40;
+i = 1:n-1;
+a = sqrt(i / 2);
+J = diag(a, 1) + diag(a, -1);
+[V, D] = eig(J);
+[x, s] = sort(diag(D));
+w = (V(1, s) .^ 2)' * sqrt(pi);
+sd = sqrt(max(v, 0));
+p = zeros(size(eta));
+for k = 1:n
+    p = p + (w(k) / sqrt(pi)) * (1 ./ (1 + exp(-(eta + sqrt(2) * sd * x(k)))));
+end
+p = min(max(p, 0), 1);
+end
+
+
+function fs = local_feature_set(model)
+if isfield(model, 'feature_set'), fs = char(model.feature_set); else, fs = 'unknown'; end
 end
