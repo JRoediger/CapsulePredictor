@@ -1,0 +1,69 @@
+function ctx = prepare_patient_context(patientDir, side, verbose)
+% PREPARE_PATIENT_CONTEXT  Everything the feature engines need for one
+% patient hemisphere, computed once and reused across StimTable rows.
+%
+%   ctx = prepare_patient_context(patientDir, side)
+%   ctx = prepare_patient_context(patientDir, side, verbose)
+%
+% Inputs
+%   patientDir - Lead-DBS BIDS subject derivative folder (.../leaddbs/sub-XXX)
+%   side       - 'left' | 'right'
+%   verbose    - logical (default false): let OSS-DBS / Lead-DBS print
+%
+% Output ctx (struct)
+%   .patientDir, .subjId
+%   .side ('left'/'right'), .sideIdx (1 = right, 2 = left, Lead-DBS order),
+%   .sideTag ('rh'/'lh'), .hemiLabel ('R'/'L')
+%   .reco          reconstruction struct (reco.scrf.coords_mm is what the
+%                  distance engine uses; pre-brainshift native space)
+%   .hasScrf       true if reco.scrf.coords_mm{sideIdx} has >= 1 contact
+%   .options       Lead-DBS options from build_options_for_pam(patientDir)
+%                  (training-time OSS-DBS settings, in-memory env hook)
+%   .numContacts   from options.elspec
+%   .segs_native   {1 x 10} native-space PLIC segments in NATURAL order
+%                  (segs_native{1} = Seg_I ... {10} = Seg_X), [N x 4] x,y,z,fiberID
+%   .cacheDir      <patientDir>/stimulations/predictions/MotorContractions_Roediger2026/capsule_cache
+%   .verbose
+%
+% The native PLIC warp uses Lead-DBS's forward normalisation (ea_map_coords
+% with the patient's forwardTransform stub) and lands in the same
+% pre-brainshift native space as reco.scrf.coords_mm and the native OSS-DBS
+% field files. Per-segment results are cached in
+% <patientDir>/miscellaneous/invnorm_sahin_cst/<lh|rh>/CSTd_<k>.mat, the
+% same files CapsPAM writes, so a patient already processed by the training
+% pipeline is not re-warped (see warp_plic_segments_to_native.m).
+
+if nargin < 3 || isempty(verbose), verbose = false; end
+side = lower(char(string(side)));
+assert(any(strcmp(side, {'left', 'right'})), 'side must be ''left'' or ''right''');
+assert(isfolder(patientDir), 'Patient folder not found: %s', patientDir);
+
+ctx = struct();
+ctx.patientDir = char(patientDir);
+ctx.side       = side;
+ctx.verbose    = logical(verbose);
+switch side
+    case 'right', ctx.sideIdx = 1; ctx.sideTag = 'rh'; ctx.hemiLabel = 'R';
+    case 'left',  ctx.sideIdx = 2; ctx.sideTag = 'lh'; ctx.hemiLabel = 'L';
+end
+
+% Reconstruction
+recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
+recoFiles = recoFiles(~startsWith({recoFiles.name}, '.'));
+assert(~isempty(recoFiles), 'prepare_patient_context:no_recon', 'No reconstruction file in %s/reconstruction/', patientDir);
+r = load(fullfile(recoFiles(1).folder, recoFiles(1).name));
+ctx.reco = r.reco;
+ctx.hasScrf = isfield(ctx.reco, 'scrf') && isfield(ctx.reco.scrf, 'coords_mm') && ...
+    numel(ctx.reco.scrf.coords_mm) >= ctx.sideIdx && ~isempty(ctx.reco.scrf.coords_mm{ctx.sideIdx});
+
+% Lead-DBS options (training-time OSS-DBS configuration; the environment
+% hook options.prefs.ext_oss_env is set inside build_options_for_pam).
+ctx.options     = build_options_for_pam(patientDir);
+ctx.subjId      = ctx.options.subj.subjId;
+ctx.numContacts = ctx.options.elspec.numContacts;
+
+% Native-space PLIC segments, natural order.
+ctx.segs_native = warp_plic_segments_to_native(patientDir, side);
+
+ctx.cacheDir = fullfile(patientDir, 'stimulations', 'predictions', 'MotorContractions_Roediger2026', 'capsule_cache');
+end
