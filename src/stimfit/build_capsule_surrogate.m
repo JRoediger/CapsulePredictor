@@ -1,4 +1,4 @@
-function cache = build_capsule_surrogate(patientfolder, side, pam_options, pam_boundaries, pam_cfgLabel, pam_model, amplitudes, nconts, forceRebuild)
+function cache = build_capsule_surrogate(patientfolder, side, pam_options, pam_boundaries, pam_cfgLabel, pam_model, amplitudes, nconts, forceRebuild, layout)
 % BUILD_CAPSULE_SURROGATE  One-time (per patient, per side) construction of
 % the fast capsule side-effect surrogate used by sideeffcapsule_surrogate
 % in stimfit_main.m:
@@ -37,12 +37,18 @@ function cache = build_capsule_surrogate(patientfolder, side, pam_options, pam_b
 %   amplitudes    - (1 x nampl) mA values, options.ampl
 %   nconts        - number of contacts on the electrode
 %   forceRebuild  - (optional) true to ignore any existing on-disk cache; default false
+%   layout        - (optional) StimFit's sf.io.layout struct for this patient: where
+%                   the native grid, the tract coordinates, the E-field templates and
+%                   this cache are (layout.gridFile, .tractsFile, .efieldDir,
+%                   .surrogateFile, each {right,left}). Empty (default): the
+%                   pre-2026-10 StimFit/native tree, as before.
 %
 % Output
-%   cache - struct, also saved to
+%   cache - struct, also saved to layout.surrogateFile{side}; without a layout to
 %           <patientfolder>/StimFit/native/<emodel>/capsule_surrogate_<side>.mat
 
 if nargin < 9 || isempty(forceRebuild), forceRebuild = false; end
+if nargin < 10, layout = []; end
 
 sideStr = {'right','left'}; sideCode = {'rh','lh'};
 sideTag = sideStr{side};
@@ -50,8 +56,13 @@ sideTag = sideStr{side};
 emodel = 'elmov_mA_Heterogeneous_ColeCole4';   % ra/tr E-field template folder name
 simAmp = 5.0;                                   % reference amplitude baked into those templates (generate_EF_in_native_ossdbs.m)
 
-cacheDir  = fullfile(patientfolder, 'StimFit', 'native', emodel);
-cacheFile = fullfile(cacheDir, sprintf('capsule_surrogate_%s.mat', sideTag));
+if isempty(layout)
+    cacheDir  = fullfile(patientfolder, 'StimFit', 'native', emodel);
+    cacheFile = fullfile(cacheDir, sprintf('capsule_surrogate_%s.mat', sideTag));
+else
+    cacheFile = layout.surrogateFile{side};
+    cacheDir  = fileparts(cacheFile);
+end
 
 if ~forceRebuild && isfile(cacheFile)
     cache = load(cacheFile);
@@ -79,12 +90,16 @@ tractNames = {pam_boundaries.tract};
 % every other contact, corrupting the fitted model's decision boundary --
 % see project_optimizer_surrogate_caching_idea memory for the full
 % investigation.
-[fiberCoords, fiberID_all] = build_fiber_sampling_grid(patientfolder, side);
+[fiberCoords, fiberID_all] = build_fiber_sampling_grid(patientfolder, side, [], [], layout);
 uniqueFiberIDs = unique(fiberID_all);
 
 FieldBasis = nan(size(fiberCoords,1), nconts);
 for ci = 1:nconts
-    FieldBasis(:,ci) = get_StimFit_grid_field(patientfolder, sideTag, ci, fiberCoords, emodel);
+    if isempty(layout)
+        FieldBasis(:,ci) = get_StimFit_grid_field(patientfolder, sideTag, ci, fiberCoords, emodel);
+    else
+        FieldBasis(:,ci) = get_StimFit_grid_field(patientfolder, sideTag, ci, fiberCoords, emodel, layout);
+    end
 end
 
 % Max field per fiber at the simAmp reference, per contact -- computed

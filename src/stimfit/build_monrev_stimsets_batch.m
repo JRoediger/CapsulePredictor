@@ -1,4 +1,4 @@
-function monrev_se = build_monrev_stimsets_batch(patientfolder, side, pam_options, boundaries, cfgLabel, model, amplitudes, nconts)
+function monrev_se = build_monrev_stimsets_batch(patientfolder, side, pam_options, boundaries, cfgLabel, model, amplitudes, nconts, runner)
 % BUILD_MONREV_STIMSETS_BATCH  Batch-compute the full monopolar-review
 % side-effect probability grid (nconts x nampl) for one side, using ONE
 % ea_genvat_butenko StimSets call PER CONTACT (nconts calls/side total)
@@ -46,6 +46,10 @@ function monrev_se = build_monrev_stimsets_batch(patientfolder, side, pam_option
 %   model         - trained_model_reduced_diam4_IVVII.mat contents
 %   amplitudes    - (1 x nampl) mA values, options.ampl
 %   nconts        - number of contacts on the electrode
+%   runner        - optional @(label, fn) that runs fn(), one ea_genvat_butenko
+%                   call, and may capture what it prints; default: fn() as is
+%                   (live output). StimFit passes one that appends the call's
+%                   output to a log beside monrev.mat (sf.io.runLogged).
 %
 % Output
 %   monrev_se - (nconts x nampl) side-effect probability, same convention
@@ -53,6 +57,10 @@ function monrev_se = build_monrev_stimsets_batch(patientfolder, side, pam_option
 
 if exist('scoped_leaddbs_worktree_path', 'file') ~= 2
     addpath('D:\StimFit_v2\Helpers');
+end
+
+if nargin < 9 || isempty(runner)
+    runner = @(label, fn) fn();
 end
 
 nampl = numel(amplitudes);
@@ -103,7 +111,7 @@ for ci = 1:nconts
     writetable(T, csvPath);
 
     leaddbsPathGuard = scoped_leaddbs_worktree_path(); %#ok<NASGU>
-    ea_genvat_butenko(S, pam_options);
+    runner(sprintf('OSS-DBS %s (contact %d/%d)', stimLabel, ci, nconts), @() ea_genvat_butenko(S, pam_options));
     clear leaddbsPathGuard
 
     resultsDir = fullfile(stimFolder, ['OSS_sim_files_', sideCode{side}], 'Results');
