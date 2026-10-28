@@ -1,0 +1,40 @@
+{
+  "title": "CapsulePredictor: A Lead-DBS add-on for predicting stimulation-induced motor contractions",
+  "description": "MATLAB add-on for Lead-DBS accompanying Roediger et al., npj Digital Medicine (2026). Applies the trained prediction models to a patient's Lead-DBS electrode reconstruction: for each of ten segments of the posterior limb of the internal capsule it computes one feature (OSS-DBS pathway activation modelling, VTA at 200 V/m, mean per-fibre peak electric field, or contact-to-segment distance), passes the ten features through the published PCA loadings and generalized linear mixed-effects model, and returns the marginalised probability of a stimulation-induced motor contraction with a 95 % confidence interval. Version 2.0.0 adds the four selectable feature sets of the paper's ablation analysis, marginalised predictions, per-row provenance, a pinned OSS-DBS environment and an install self-test. Bundles the normative PLIC_Sahin2026 tract. Contains no patient data. The analysis code that produced the models is released separately as CapsPAM (DOI 10.5281/zenodo.20038255). Research use only; not a medical device.",
+  "creators": [
+    {"name": "Roediger, Jan", "affiliation": "Charité – Universitätsmedizin Berlin"}
+  ],
+  "keywords": [
+    "deep brain stimulation",
+    "DBS",
+    "Parkinson's disease",
+    "subthalamic nucleus",
+    "STN",
+    "pathway activation modeling",
+    "PAM",
+    "OSS-DBS",
+    "Lead-DBS",
+    "internal capsule",
+    "corticospinal tract",
+    "motor contractions",
+    "side effects",
+    "physics-informed machine learning"
+  ],
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "upload_type": "software",
+  "version": "2.0.0",
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.20038255",
+      "relation": "references",
+      "scheme": "doi",
+      "resource_type": "software"
+    },
+    {
+      "identifier": "https://github.com/JRoediger/CapsulePredictor",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ],
+  "communities": []
+}

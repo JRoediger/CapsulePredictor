@@ -1,0 +1,81 @@
+# Changelog
+
+All notable changes to CapsulePredictor are documented here. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
+follow [Semantic Versioning](https://semver.org/).
+
+## [2.0.0] – 2026-11-XX
+
+Release accompanying the revised manuscript (Roediger et al., npj Digital
+Medicine). Everything a reviewer needs to run the tool should now work
+out of the box; see `docs/VALIDATION.md` for the release validation.
+
+### Added
+- Four selectable feature sets, matching the paper's ablation analysis:
+  ten-segment pathway activation modelling (`pam`, primary), VTA at
+  200 V/m (`vta`), mean per-fibre peak E-field (`efield`) and
+  contact-to-segment distance (`distance`). Feature-set dropdown in the
+  GUI, `FeatureSet` column per StimTable row, one compact model file per
+  feature set in `reference_data/models/`.
+- Marginalised predictions: the models carry the paper's
+  condition-specific hemisphere random effects (`(cond|hemID)`) and
+  predictions are marginalised over them, identical to the analysis code
+  (CapsPAM `predict_core.m`), with a 95 % confidence interval.
+- Provenance columns per StimTable row: `FeatureUnit`, `ToolboxVersion`,
+  `ModelHash`, `EnvVersion`, `LeadDBSCommit`, `Timestamp`, `Runtime_min`.
+- Dedicated, pinned OSS-DBS environment (shared with StimFit): OSS-DBSv2
+  branch `StimFit` @ `ecd217b7` with the numerics override (ngsolve/netgen
+  6.2.2601, netgen-occt 7.8.1, numpy 2.4.6), created on first use and
+  passed to Lead-DBS in memory (`options.prefs.ext_oss_env`); Lead-DBS's
+  own environment and preferences are never modified.
+- Lead-DBS compatibility check at launch (entry points, `ext_oss_env`
+  support, electrode model) with the Lead-DBS commit recorded.
+- Install self-test: `capsulePredictor_selftest('quick')` (seconds, no
+  data) and `capsulePredictor_selftest('full', patientDir)` (~30 min,
+  compared against stored expected outputs).
+- Runtime hint per feature set in the GUI and the progress dialog;
+  explicit notice that only postoperative reconstructions are supported.
+- Rows a feature set cannot evaluate (e.g. `distance` with more than one
+  active contact or an anodic contact) complete with NaN outputs and
+  stamped provenance instead of aborting the batch.
+- The E-field solve behind the `vta`/`efield` feature sets is cached per
+  contact configuration under `.../MotorContractions_Roediger2026/capsule_cache/`;
+  rows differing only in amplitude share one solve.
+- Editing an input cell of a computed row clears its outputs so that it is
+  recomputed; the validator now also rejects rows without a cathode and
+  warns on multi-contact settings and amplitudes above 7 mA.
+- Automatic migration of 1.x `StimTable.mat` files (backup kept as
+  `StimTable_backup_v1.mat`).
+- `CITATION.cff`, `.zenodo.json`, this changelog, `docs/VALIDATION.md`,
+  unit tests under `tests/`.
+
+### Changed
+- `run_capsule_pipeline` dispatches to the feature engines in
+  `src/features/` and takes the feature set as an argument; the 1.x
+  positional form (`row, stimLabel, patientDir, options, model, verbose`)
+  is still accepted for StimFit.
+- `predict_capsule` works from the compact model schema (fixed effects,
+  covariance, random-effect covariance, PCA) for any feature set.
+- `trained_model.mat` replaced by `reference_data/models/<featureset>.mat`.
+- README restructured (prerequisites, installation, self-test, feature
+  sets, provenance, uninstall).
+
+### Removed
+- The 1.x `trained_model.mat` (full GLME object including the cohort
+  design matrix) and the interim compact fixed-effects model are no longer
+  distributed; the repository history was rewritten to remove them.
+- The reduced-tract model file `trained_model_reduced_diam4_IVVII.mat`.
+- Lead-DBS worktree pinning (Windows-only); replaced by the compatibility
+  check and recorded commit.
+- The WSL route for OSS-DBS is not supported; native environments only.
+
+### Moved
+- StimFit-only helpers (GP surrogate, reduced-tract and merged-tract
+  pipelines, StimSets batching, floating-contact StimSets runner) to
+  `src/stimfit/`. They are not on the CapsulePredictor path and are not
+  used by the GUI.
+
+## [0.1-beta] – 2026-05-03
+
+Initial reviewer release: GUI, ten-segment PAM via OSS-DBS, fixed-effects
+prediction with Wald confidence interval, bundled PLIC_Sahin2026 tract.

@@ -1,99 +1,217 @@
-function [prob, ciLow, ciUp, wPAM] = run_capsule_pipeline(row, stimLabel, patientDir, options, model, verbose)
+function [prob, ciLow, ciUp, feat, info] = run_capsule_pipeline(row, stimLabel, patientDir, featureSet, model, ctx, verbose)
 % RUN_CAPSULE_PIPELINE  End-to-end pipeline for a single StimTable row.
 %
-% 1. Build S struct for this row (one hemisphere, monopolar).
-% 2. Launch headless ea_genvat_butenko (full model: ~17 min on Sahin2026;
-%    reduced 3-tract merged model: ~1.2 min, see
-%    project_reduced_tract_model_publication memory).
-% 3. Parse OSS-DBS output into wPAM: Firmin-weighted per-segment (1 x 10)
-%    for the full model (natural or merged connectome), or a post-hoc
-%    merged-tract split (1 x 3) for the reduced model -- branches on which
-%    options builder produced `options`:
-%      build_options_for_pam.m           -> extract_plic_activations.m
-%      build_options_for_pam_merged_full.m (options.mergedBoundaries)
-%                                         -> extract_merged_full_plic_activations.m
-%      build_options_for_pam_reduced.m   (options.reducedBoundaries)
-%                                         -> extract_reduced_plic_activations.m
-% 4. Apply the matching trained GLME for postoperative motor SE
-%    probability + 95% CI: predict_capsule.m (full, either connectome
-%    variant -- both produce the same 1x10 natural-segment-order wPAM) or
-%    predict_capsule_reduced.m (reduced only).
+%   [prob, ciLow, ciUp, feat, info] = run_capsule_pipeline(row, stimLabel, ...
+%                                      patientDir, featureSet, model, ctx, verbose)
+%
+% Dispatches to the feature engine of the requested feature set (interface
+% contract in FINALIZATION_PLAN.md), then applies the matching compact
+% model with predict_capsule. Three steps:
+%   [1/3] patient context  (prepare_patient_context, reused across rows)
+%   [2/3] features         compute_feature_<set>(...) -> 1x10, Seg_I..Seg_X
+%   [3/3] prediction       predict_capsule(feat, amplitude, model)
 %
 % Inputs
-%   row          - one StimTable row (struct or table row)
-%   stimLabel    - per-row label (e.g. 'CapsulePredictor_row_03'); the OSS
-%                  output folder will be <patient>/stimulations/native/<stimLabel>/
-%   patientDir   - patient root path
-%   options      - shared options struct from build_options_for_pam,
-%                  build_options_for_pam_merged_full, or build_options_for_pam_reduced
-%   model        - struct loaded from trained_model.mat (full -- use for
-%                  BOTH the natural and merged-full connectome variants) or
-%                  trained_model_reduced_diam4_IVVII.mat (reduced) --
-%                  must match whichever `options` builder was used.
-%   verbose      - true to let OSS-DBS / Lead-DBS log to the Command Window
-%                  during the long pPAM step; false (default) wraps that
-%                  single call in evalc so only this function's structured
-%                  4-step progress is shown.
+%   row         one StimTable row (table row or struct) with Hemisphere,
+%               Amplitude_mA, PulseWidth_us, IPG, c1..cK
+%   stimLabel   per-row label; OSS-DBS output goes to
+%               <patient>/stimulations/native/<stimLabel>/
+%   patientDir  Lead-DBS BIDS subject derivative folder
+%   featureSet  'pam' | 'vta' | 'efield' | 'distance' (see stimtable_featuresets)
+%   model       [] to load reference_data/models/<featureSet>.mat (cached per
+%               session; its SHA-256 goes into the provenance), or a model
+%               struct already loaded by the caller
+%   ctx         [] to build the context for this patient/side, or the ctx
+%               returned in info.ctx by a previous call (saves the reload)
+%   verbose     true: let OSS-DBS/Lead-DBS log to the Command Window;
+%               false (default): capture the engine output with evalc
 %
 % Outputs
-%   prob, ciLow, ciUp - probability and 95% CI bounds (each scalar)
-%   wPAM              - (1 x 10) Firmin-weighted PAM activations (full) or
-%                        (1 x 3) merged-split activations (reduced)
+%   prob, ciLow, ciUp  marginalised probability and 95 % CI (scalars); NaN
+%                      when the engine declined the row (info.notApplicable)
+%   feat               1x10 feature vector in natural segment order
+%   info               struct: provenance fields (stimtable_provenance),
+%                      featureSet,
+%                      stimLabel, modelFile, ctx (reuse it for the next row
+%                      of the same hemisphere: prepare_patient_context loads
+%                      the reconstruction and warps the PLIC, so it is
+%                      called once per hemisphere, not per row),
+%                      notApplicable, reason, predict (predict_capsule info)
+%
+% The E-field engines cache the OSS-DBS solve per contact configuration
+% under <patient>/stimulations/predictions/MotorContractions_Roediger2026/
+% capsule_cache/ (Chat 1), so rows differing only in amplitude share one
+% solve; the runtime hint applies to the first row of a configuration.
+%
+% Legacy call (CapsulePredictor 1.x / StimFit's estimateCapsuleProb_PAM.m):
+%   [prob, ciLow, ciUp, wPAM] = run_capsule_pipeline(row, stimLabel, ...
+%                                   patientDir, options, model, verbose)
+% is still accepted: a 4th argument that is an options struct (has .prefs)
+% selects the PAM feature set and is passed on as ctx.options.
 
-if nargin < 6 || isempty(verbose)
-    verbose = false;
+% ---- legacy signature shim -------------------------------------------
+if isstruct(featureSet) && isfield(featureSet, 'prefs')
+    legacyOptions = featureSet;
+    if nargin >= 6, verbose = ctx; else, verbose = false; end
+    featureSet = 'pam';
+    ctx = struct('options', legacyOptions);
 end
+if nargin < 5, model = [];   end
+if nargin < 6, ctx = [];     end
+if nargin < 7 || isempty(verbose), verbose = false; end
+
+fs = stimtable_featuresets(featureSet);
 
 if istable(row)
     side = lower(char(string(row.Hemisphere(1))));
 else
     side = lower(char(string(row.Hemisphere)));
 end
-sideTag = struct('right','rh','left','lh');
-expectedIdx = struct('right',1,'left',2);
-
-fprintf('   [1/4] Building stimulation parameter struct...\n');
-S = build_S_from_row(row, stimLabel, options);
-
-fprintf('   [2/4] Running OSS-DBS pPAM (10-20 min, no per-step output without Verbose)...\n');
-t0 = tic;
-% Shadow the live, shared Lead-DBS install with a pinned worktree for the
-% duration of this call -- see ensure_stimfit_leaddbs_worktree.m for why.
-leaddbsPathGuard = scoped_leaddbs_worktree_path(); %#ok<NASGU>
-if verbose
-    runStatus = ea_genvat_butenko(S, options);
-else
-    [~, runStatus] = evalc('ea_genvat_butenko(S, options)');
-end
-clear leaddbsPathGuard  % restore the live Lead-DBS path immediately after the call
-fprintf('         OSS-DBS done in %.1f min.\n', toc(t0)/60);
-
-if ~runStatus(expectedIdx.(side))
-    error('run_capsule_pipeline:ossdbs_failed', ...
-        'OSS-DBS reported failure for %s side (label=%s)', side, stimLabel);
-end
-
-isReduced    = isfield(options, 'reducedBoundaries');
-isMergedFull = isfield(options, 'mergedBoundaries');
-resultsDir = fullfile(patientDir, 'stimulations', 'native', stimLabel, ...
-    ['OSS_sim_files_', sideTag.(side)], 'Results');
-
-if isReduced
-    fprintf('   [3/4] Extracting merged-tract activations from OSS-DBS output (reduced model)...\n');
-    wPAM = extract_reduced_plic_activations(resultsDir, sideTag.(side), options.reducedCfgLabel, options.reducedBoundaries);
-elseif isMergedFull
-    fprintf('   [3/4] Extracting merged-tract activations from OSS-DBS output (full model, merged connectome)...\n');
-    wPAM = extract_merged_full_plic_activations(resultsDir, sideTag.(side), options.mergedCfgLabel, options.mergedBoundaries, 2:10);
-else
-    fprintf('   [3/4] Extracting PLIC segment activations from OSS-DBS JSONs...\n');
-    wPAM = extract_plic_activations(resultsDir, sideTag.(side));
-end
-
-fprintf('   [4/4] Computing GLME prediction + 95%% CI...\n');
+assert(any(strcmp(side, {'left','right'})), ...
+    'run_capsule_pipeline:side', 'Hemisphere must be ''left'' or ''right''.');
 amp = double(row.Amplitude_mA);
-if isReduced
-    [prob, ciLow, ciUp] = predict_capsule_reduced(wPAM, amp, model);
+
+% ---- model -----------------------------------------------------------
+[model, modelFile, modelHash] = resolve_model(model, fs.key);
+
+% ---- [1/3] context ---------------------------------------------------
+fprintf('   [1/3] Patient context (%s, %s side)...\n', fs.key, side);
+if isempty(ctx) || ~isstruct(ctx) || ~isfield(ctx, 'side') || ~strcmp(ctx.side, side)
+    ctx = prepare_patient_context(patientDir, side);
+    ctx.side = side;
+end
+ctx.verbose = verbose;
+envPath = '';
+if fs.needsOSS
+    % Pinned OSS-DBS environment shared with StimFit; passed in memory only,
+    % Lead-DBS's own preferences are never touched. ea_prepare_ossdbs tests
+    % use_wsl and oss_bin_path BEFORE ext_oss_env, so both are overridden in
+    % memory as well (Chat 2), otherwise a user with WSL configured would
+    % never reach the pinned environment.
+    envPath     = ensure_capsule_ossdbs_env();
+    ctx.envPath = envPath;
+    if isfield(ctx, 'options')
+        ctx.options.prefs.ext_oss_env  = envPath;
+        ctx.options.prefs.use_wsl      = false;
+        ctx.options.prefs.oss_bin_path = 'None';
+    end
+end
+ossRunFolder = fullfile(patientDir, 'stimulations', 'native', stimLabel);
+
+% ---- [2/3] features --------------------------------------------------
+fprintf('   [2/3] Features: %s (%s)...\n', fs.label, fs.runtimeHint);
+t0 = tic;
+lastwarn('');   % so a "not applicable" reason below is the engine's own warning
+if fs.takesStimLabel
+    engineCall = @() fs.engine(row, stimLabel, patientDir, ctx);
 else
-    [prob, ciLow, ciUp] = predict_capsule(wPAM, amp, model);
+    engineCall = @() fs.engine(row, patientDir, ctx);
+end
+if verbose || ~fs.needsOSS
+    feat = engineCall();
+else
+    [~, feat] = evalc('engineCall()');
+end
+featMin = toc(t0) / 60;
+fprintf('         features done in %.1f min.\n', featMin);
+
+feat = double(feat(:)');
+assert(numel(feat) == 10 && ~any(isinf(feat)), ...
+    'run_capsule_pipeline:badfeat', ...
+    'Feature engine %s returned %d values (expected 10 values, none infinite).', ...
+    func2str(fs.engine), numel(feat));
+
+info            = stimtable_provenance(fs.key, modelFile, envPath, ossRunFolder, featMin, modelHash);
+info.featureSet = fs.key;
+info.stimLabel  = stimLabel;
+info.modelFile  = modelFile;
+info.ctx        = ctx;
+info.notApplicable = false;
+info.reason     = '';
+
+% ---- [3/3] prediction ------------------------------------------------
+% An engine may decline a row by returning NaN with a named warning (e.g.
+% compute_feature_distance for more than one active contact or an anodic
+% contact). Such a row is "not applicable", not an error: outputs stay NaN,
+% provenance is stamped, the batch continues.
+if any(isnan(feat))
+    [reason, wid] = lastwarn();
+    if isempty(reason), reason = 'feature engine returned NaN'; end
+    fprintf('   [3/3] Not applicable for the %s feature set (%s%s).\n', fs.key, reason, iif(~isempty(wid), [' / ' wid], ''));
+    prob = NaN; ciLow = NaN; ciUp = NaN;
+    info.notApplicable = true;
+    info.reason   = reason;
+    info.predict  = struct();
+    return
+end
+
+fprintf('   [3/3] Marginalised GLME prediction + 95%% CI...\n');
+% pinfo (Chat 1): eta, se, eta_ci, re_var, pca_scores, feature_set,
+% ci_quantile, df. Kept in info.predict for callers; not written to the
+% StimTable (decision 28 Oct: keep the table simple).
+[prob, ciLow, ciUp, pinfo] = predict_capsule(feat, amp, model);
+info.predict = pinfo;
+end
+
+
+function out = iif(cond, a, b)
+if cond, out = a; else, out = b; end
+end
+
+
+function [model, modelFile, modelHash] = resolve_model(model, key)
+% Load reference_data/models/<key>.mat once per session (persistent cache)
+% and hash the file; a model struct passed by the caller is used as is.
+persistent CACHE
+if isempty(CACHE), CACHE = containers.Map(); end
+
+if isstruct(model) && ~isempty(fieldnames(model))
+    modelFile = '';
+    if isfield(model, 'model_hash')
+        modelHash = model.model_hash;
+    else
+        modelHash = 'n/a (model struct supplied by caller)';
+    end
+elseif isempty(model) || ischar(model) || isstring(model)
+    if isempty(model)
+        repoRoot  = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+        modelFile = fullfile(repoRoot, 'reference_data', 'models', [key '.mat']);
+    else
+        modelFile = char(model);
+    end
+    assert(isfile(modelFile), 'run_capsule_pipeline:nomodel', ...
+        'Model file not found: %s', modelFile);
+    if isKey(CACHE, modelFile)
+        c = CACHE(modelFile);
+    else
+        c.model = load(modelFile);
+        c.hash  = file_sha256(modelFile);
+        CACHE(modelFile) = c;
+    end
+    model = c.model; modelHash = c.hash;
+else
+    error('run_capsule_pipeline:model', 'model must be [], a file name or a struct.');
+end
+
+if isfield(model, 'feature_set') && ~strcmpi(char(string(model.feature_set)), key)
+    warning('run_capsule_pipeline:modelmismatch', ...
+        'Model file declares feature set "%s" but "%s" was requested.', ...
+        char(string(model.feature_set)), key);
+end
+end
+
+
+function h = file_sha256(fname)
+% First 16 hex characters of the SHA-256 of the model file (enough to tell
+% model versions apart; the full digest is in docs/VALIDATION.md).
+try
+    md = java.security.MessageDigest.getInstance('SHA-256');
+    fid = fopen(fname, 'r'); bytes = fread(fid, inf, '*uint8'); fclose(fid);
+    md.update(bytes);
+    d = typecast(md.digest(), 'uint8');
+    h = lower(reshape(dec2hex(d, 2)', 1, []));
+    h = h(1:16);
+catch
+    h = 'unavailable';
 end
 end

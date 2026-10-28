@@ -1,8 +1,8 @@
-# Local Claude Code state — do not share
+# Local Claude Code state - do not share
 .claude/
 
-# Developer scratch + smoke-test scaffolding (kept local; not part of the
-# user-facing toolbox)
+# Developer scratch + machine-specific test scaffolding (kept local; not part
+# of the user-facing toolbox; the release self-test lives in tests/)
 tools/
 
 # MATLAB
@@ -17,5 +17,10 @@ Thumbs.db
 desktop.ini
 
 # Patient-specific outputs that may end up here by accident
-StimTable.mat
+StimTable*.mat
+stimulations/
+OSS_sim_files_*/
 *.swp
+
+# Self-test scratch output (expected outputs in tests/selftest_expected/ ARE tracked)
+tests/selftest_output/

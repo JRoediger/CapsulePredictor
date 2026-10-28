@@ -12,61 +12,73 @@
 > additionally restricts use to noncommercial purposes.
 
 MATLAB add-on for [Lead-DBS](https://www.lead-dbs.org) that estimates the
-probability of a postoperative motor (capsule) side-effect for a chosen DBS
-stimulation setting. The pipeline runs OSS-DBS probabilistic PAM headlessly,
-extracts per-segment internal-capsule activation, and applies the frozen
-GLM model from Roediger et al. 2026 to return a probability with a 95 %
-confidence interval.
+probability of stimulation-induced motor contractions (capsular side effects)
+for a chosen DBS stimulation setting. It applies the prediction model of
+Roediger et al. (2026) to a patient's Lead-DBS electrode reconstruction: for
+each of ten segments of the posterior limb of the internal capsule (PLIC)
+it computes one feature, passes the ten features through the published PCA
+loadings and generalized linear mixed-effects model (GLME), and returns the
+marginalised motor contraction probability with a 95 % confidence interval.
+
+Version 2.0.0 implements all four feature sets of the paper's ablation
+analysis so that they can be selected, compared and evaluated in other
+centres:
+
+| Feature set | Feature per PLIC segment | Simulation | Runtime per row* |
+|---|---|---|---|
+| `pam` (primary) | % activated fibres, axon-diameter weighted (OSS-DBS pathway activation modelling) | OSS-DBS FEM + axon models | ~10–20 min |
+| `vta` | % fibres whose peak electric field is ≥ 200 V/m | OSS-DBS FEM only | ~2–5 min |
+| `efield` | mean per-fibre peak electric-field magnitude [V/m] | OSS-DBS FEM only | ~2–5 min |
+| `distance` | minimum Euclidean distance from the active contact to the segment [mm] | none | seconds |
+
+\* typical workstation; the E-field/VTA figures are to be confirmed in the
+release validation (`docs/VALIDATION.md`).
 
 ## Quickstart
 
-Before the first run make sure you pull the latest develop branch from Lead-DBS
-
 ```matlab
-% one-time per MATLAB session:
+% once per MATLAB session (Lead-DBS v3 develop must already be on the path):
 cd <path-to-CapsulePredictor>
 setupPath
 
-% open the GUI by running
+% optional, seconds, no patient data: checks the apply layer against golden rows
+capsulePredictor_selftest('quick')
+
+% open the GUI
 capsulePredictor
 ```
 
-Pick a Lead-DBS BIDS subject derivative folder, click **Add Row**, fill in
-amplitude / contacts / ..., click **Run**. Each row takes ≈ 10-20 min on a
-typical workstation. Results land in
-`<patient>/stimulations/predictions/MotorContractions_Roediger2026/StimTable.mat`.
-
-
-## Limitations
-
-- **Postoperative electrodes only.** The `cond` flag inside the released
-  GLME is pinned to 1; intraoperative microelectrode predictions are not
-  supported here.
-- **Validated for pulse width = 60 µs.** 
-- **Validated for monopolar IPG = +100 % only.** 
-- **Each row takes ≈ 10-20 min on a typical workstation**
+Pick a Lead-DBS BIDS subject derivative folder, choose a feature set, click
+**Add Row**, fill in amplitude and contact fractions, click **Run**. Results
+are written to
+`<patient>/stimulations/predictions/MotorContractions_Roediger2026/StimTable.mat`
+after every completed row.
 
 ## Prerequisites
 
-- Lead-DBS v3 develop branch (the OSS-DBS v2 entry point
-  `ea_genvat_butenko` is required).
-- MATLAB R2024a or newer (the GLME model was fit in R2024a).
-- A postoperative Lead-DBS BIDS subject derivative folder
-  (`.../derivatives/leaddbs/sub-XXX`) with a completed reconstruction.
-- An OSS-DBS environment configured per the Lead-DBS docs (WSL,
-  pre-compiled binaries, or a conda env named `OSS-DBSv2`).
+<!-- Chat 2 (environment pinning): Lead-DBS v3 develop + recorded commit,
+MATLAB R2024a or newer, conda/mamba via Lead-DBS, NEURON per OS, disk space
+for the dedicated OSS-DBS environment, native only (no WSL). -->
 
 ## Installation
 
-1. Clone or copy this repository to any local path.
-2. Make sure Lead-DBS v3 (develop) is on your MATLAB path. The first call to
-   `capsulePredictor` automatically copies the bundled `PLIC_Sahin2026`
-   connectome into `<leaddbs>/connectomes/dMRI_MultiTract/PLIC_Sahin2026/`.
-3. `cd` into the cloned folder, then run:
-   ```matlab
-   setupPath
-   ```
-   This adds the toolbox folders to your MATLAB path for the current session.
+<!-- Chat 2: clone, setupPath, first-launch env bootstrap (dedicated conda
+env `ossdbsv2-stimfit`, OSS-DBSv2 pinned to branch StimFit @ ecd217b7 plus
+the numerics override ngsolve/netgen 6.2.2601, netgen-occt 7.8.1,
+numpy 2.4.6), `options.prefs.ext_oss_env` passed in memory, Lead-DBS
+preferences never modified, PLIC_Sahin2026 auto-copied into
+<leaddbs>/connectomes/dMRI_MultiTract/ on first launch. -->
+
+## Self-test
+
+<!-- Chat 2: `capsulePredictor_selftest('quick')` (seconds, no data) and
+`capsulePredictor_selftest('full', patientDir)` (~30 min, compares with
+tests/selftest_expected/). -->
+
+## Uninstall
+
+<!-- Chat 2: remove the conda env, the connectome copy and the MATLAB
+preference `CapsulePredictor/lastPatientDir`. -->
 
 ## Usage
 
@@ -75,99 +87,207 @@ capsulePredictor()                 % opens a folder dialog
 capsulePredictor(patientDir)       % uses the supplied path directly
 ```
 
-The GUI loads or creates
-`<patient>/stimulations/predictions/MotorContractions_Roediger2026/StimTable.mat`.
-Add rows, fill in the columns below, then click **Run**. Predictions are
-saved after every row (a crash mid-batch does not lose work).
+The patient input is a Lead-DBS BIDS subject derivative folder
+(`.../derivatives/leaddbs/sub-XXX/`) with a completed **postoperative**
+electrode reconstruction. Four-contact ring electrodes and eight-contact
+directional electrodes are supported; the number of contact columns is taken
+from the reconstruction (`reco.props.elmodel`).
+
+The GUI loads or creates `StimTable.mat` (see path above). Each row is one
+stimulation setting evaluated with one feature set:
+
+- **Feature set** (toolbar dropdown) is the default for rows added with
+  **Add Row**; the `FeatureSet` cell of every row can be changed in the
+  table, so the same setting can be entered once per feature set and the
+  predictions compared side by side.
+- **Run** validates all rows (charge balance, positive amplitude, at least
+  one cathode) and then processes every row whose `PredictedProb` is still
+  NaN, in order, with the row's own feature set. The table is saved after
+  every row; an interrupted batch resumes with the next unfinished row.
+- Editing an input cell of a computed row clears its outputs, so it is
+  recomputed on the next Run.
+- **Verbose output** shows the full OSS-DBS / Lead-DBS console log.
+
+Settings outside the trained regime (pulse width ≠ 60 µs, case fraction ≠
++100 %, more than one active contact, amplitude > 7 mA) trigger a warning
+dialog before the run: the model still runs, but the predictions are
+extrapolations.
 
 ### StimTable columns
 
 | Column | Meaning | Default |
 |---|---|---|
 | `Hemisphere` | `'left'` or `'right'` | `right` |
-| `Amplitude_mA` | Stimulation amplitude | — |
-| `PulseWidth_us` | Pulse width (µs); validated at 60 | 60 |
-| `IPG` | Case fraction in % (positive = anode); validated at +100 | +100 |
-| `c1` … `c8` | Contact fractions in % (negative = cathode, positive = anode); the row must satisfy `sum(c1..ck) + IPG ≈ 0` | 0 |
-| `PredictedProb` | Output: P(motor side effect) | NaN |
-| `CI_lower`, `CI_upper` | Output: 95 % CI on probability scale (Wald, link-scale) | NaN |
-| `PLIC_I` … `PLIC_X` | Output: Firmin-weighted % activation per CST segment used as model input | NaN |
+| `Amplitude_mA` | Stimulation amplitude (mA) | 0 (must be set) |
+| `PulseWidth_us` | Pulse width (µs); locked at 60 (trained regime) | 60 |
+| `IPG` | Case fraction in % (positive = anode); trained at +100 | +100 |
+| `c1` … `cK` | Contact fractions in % (negative = cathode, positive = anode); `sum(c1..cK) + IPG` must be 0 | 0 |
+| `FeatureSet` | `pam`, `vta`, `efield` or `distance` | dropdown value |
+| `PredictedProb` | Output: marginalised P(motor contraction) | NaN |
+| `CI_lower`, `CI_upper` | Output: 95 % confidence interval on the probability scale | NaN |
+| `PLIC_I` … `PLIC_X` | Output: the ten per-segment features that entered the model, anteromedial (I) to posterolateral (X); meaning given by `FeatureUnit` | NaN |
+| `FeatureUnit` | Provenance: unit/definition of the `PLIC_*` columns for this row | |
+| `ToolboxVersion` | Provenance: CapsulePredictor version that computed the row | |
+| `ModelHash` | Provenance: SHA-256 prefix of the model file `reference_data/models/<FeatureSet>.mat` | |
+| `EnvVersion` | Provenance: OSS-DBS environment identifier (`n/a` for `distance`) | |
+| `LeadDBSCommit` | Provenance: commit of the Lead-DBS installation used | |
+| `Timestamp` | Provenance: completion time (ISO 8601) | |
+| `Runtime_min` | Provenance: feature-extraction time in minutes | |
 
-For a 4-contact lead the GUI shows `c1..c4`; for an 8-contact directional
-lead `c1..c8`. The number is taken from
-`reco.props.elmodel` in the reconstruction file.
+Tables written by CapsulePredictor 1.x (no `FeatureSet`/provenance columns)
+are migrated on load; the original file is kept as
+`StimTable_backup_v1.mat` in the same folder.
 
 ## Output interpretation
 
-`PredictedProb` and the 95 % CI come from the postoperative GLME with PCA
-inputs (`PCAtract_1..4`) computed from the 10 PLIC segment activations.
-The CI is the link-scale Wald interval mapped back to probability scale,
-i.e. exactly what MATLAB's `predict(...,'Alpha',0.05)` returns for the GLME.
+`PredictedProb` is the population-average (marginalised over the hemisphere
+random effects) probability that the setting elicits a motor contraction,
+for a new patient without hemisphere-specific history. `CI_lower`/`CI_upper`
+is the 95 % confidence interval of that probability. Both are computed by
+`src/predict_capsule.m` from the compact model files, with the same
+marginalisation as the analysis code (CapsPAM, `predict_core.m`); the
+condition term is fixed to postoperative.
 
-The `PLIC_I..PLIC_X` columns are the Firmin-histogram-weighted fraction of
-axons activated in each CST segment, after the "damaged" correction
-recommended by the OSS-DBS team. They are mostly informational — the model
-internally uses the PCA projection of these 10 features.
+The `PLIC_*` columns are informational: the model internally uses the PCA
+projection of these ten values. They are comparable across rows only within
+the same feature set.
+
+Rows a feature set cannot evaluate are completed with NaN outputs and a
+stamped provenance rather than an error: the `distance` feature is defined
+for a single cathodic contact only, so rows with more than one active
+contact or an anodic contact return NaN (the reason is printed in the
+Command Window). Such rows are not re-run on the next Run; edit an input
+cell to reset them.
+
+Intermediate OSS-DBS output of a row is kept under
+`<patient>/stimulations/native/CapsulePredictor_<FeatureSet>_row_<NNN>_<timestamp>/`
+and can be deleted once the StimTable row is complete. The E-field solve
+used by the `vta` and `efield` feature sets is cached per contact
+configuration under
+`<patient>/stimulations/predictions/MotorContractions_Roediger2026/capsule_cache/`,
+so rows that differ only in amplitude share one solve; the folder can be
+deleted at any time (it is rebuilt on demand).
+
+## Reproducibility and provenance
+
+- **Model files.** `reference_data/models/{pam,vta,efield,distance}.mat`
+  hold the fixed-effect estimates, their covariance, the random-effect
+  covariance, the PCA loadings and a feature recipe, plus metadata
+  (CapsPAM commit, date, cohort sizes). They contain no patient data. They
+  are exported from the analysis repository
+  [CapsPAM](https://github.com/JRoediger/CapsPAM) (`scripts/export_models_for_capsulepredictor.m`).
+- **Simulation engine.** OSS-DBS v2 is pinned (branch `StimFit`, commit
+  `ecd217b7`, plus the numerics override) in a dedicated conda environment
+  that Lead-DBS's own environment management never touches. The training
+  tables of the paper were produced with an earlier OSS-DBS development
+  version; the deviation measured on test leads is reported in
+  `docs/VALIDATION.md`.
+- **Lead-DBS.** The release was validated against the Lead-DBS commit
+  recorded in `docs/VALIDATION.md` and smoke-tested against the upstream
+  `develop` branch at release time; the commit actually used is stamped into
+  every StimTable row.
+- **Tract.** The normative PLIC (`PLIC_Sahin2026`, 10 segments × 2 sides,
+  1000 streamlines) is bundled under `connectome/` and is also part of the
+  FOCUS atlas.
+
+## Limitations
+
+- **Postoperative electrodes only.** The condition term of the released
+  models is fixed to postoperative. Intraoperative test electrodes based on
+  surgical planning coordinates are not supported in this release.
+- **Trained regime.** Monopolar stimulation, one active contact, pulse width
+  60 µs, case fraction +100 %, amplitudes 0.5–7 mA. Other settings are
+  extrapolations and are flagged before the run.
+- **Normative anatomy.** The PLIC is a normative tract warped into patient
+  space; residual normalisation error propagates into the features.
+- **No external validation.** The model was developed and internally
+  validated at a single centre (see the paper's Limitations).
+- **Runtime.** PAM rows take 10–20 min each on a typical workstation.
 
 ## Troubleshooting
 
 - **"is not supported by OSS-DBS yet!"** The reconstructed electrode model
-  is outside the OSS-DBS support list. Verify the `elmodel` field of the
-  reconstruction.
-- **OSS-DBS environment errors.** Configure WSL or `oss_bin_path` in
-  Lead-DBS preferences before invoking CapsulePredictor.
-- **Unbalanced row.** All contact percentages plus IPG must sum to zero
-  (charge balance). The validator stops the run and lists offending rows.
+  is outside the OSS-DBS support list. Check the `elmodel` field of the
+  reconstruction file.
+- **Environment errors on first run.** The dedicated OSS-DBS environment is
+  created on first use and needs an internet connection; see *Installation*
+  and run `capsulePredictor_selftest('quick')` afterwards.
+- **Unbalanced row / no cathode.** All contact percentages plus IPG must sum
+  to zero and at least one contact must be negative. The validator lists the
+  offending rows.
 - **"Existing StimTable has N contact columns".** A previously saved
   `StimTable.mat` was made for a different electrode. Delete or rename the
   old file in `stimulations/predictions/MotorContractions_Roediger2026/`.
+- **Figures pop up during a run.** Lead-DBS sometimes opens figures; they
+  are closed automatically when the batch ends.
 
 ## Citation
 
-If you use CapsulePredictor in published work, cite:
+If you use CapsulePredictor in published work, please cite the paper and
+the software release (see [CITATION.cff](CITATION.cff)):
 
-> Roediger J. et al. (2026) — *manuscript reference here.*
+> Roediger J, Butenko K, Krämer AP, Sahin IA, Behnke J, Oxenford S,
+> Schikora J, Perales M, Tuncer MS, Picht T, Al-Fatly B, Schneider GH,
+> Dembek TA, Kühn AA. *Biophysical modeling of corticospinal tract
+> activation predicts motor contractions in subthalamic deep brain
+> stimulation.* npj Digital Medicine (2026, in press).
 
-The OSS-DBS engine carries its own citation:
+> Roediger J. CapsulePredictor v2.0.0 (2026). Zenodo.
+> https://doi.org/10.5281/zenodo.20025107
 
-> Butenko K. et al. (2020). *OSS-DBS: Open-source simulation platform for
-> deep brain stimulation with a comprehensive automated modeling.*
-> PLoS Comput Biol 16(7).
+The simulation engine and the host platform carry their own citations:
+
+> Butenko K, Bahls C, Schröder M, Köhling R, van Rienen U. OSS-DBS:
+> Open-source simulation platform for deep brain stimulation with a
+> comprehensive automated modeling. PLoS Comput Biol 2020;16(7):e1008023.
+
+> Horn A, Li N, Dembek TA, et al. Lead-DBS v2: Towards a comprehensive
+> pipeline for deep brain stimulation imaging. NeuroImage 2019;184:293–316.
 
 ## License
 
 CapsulePredictor is licensed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE) — free for academic,
-educational, governmental, charitable, public-research, and personal
-non-commercial use. Commercial use requires a separate written agreement
-with the maintainer. See [LICENSE](LICENSE) for the full terms.
+[PolyForm Noncommercial License 1.0.0](LICENSE): free for academic,
+educational, governmental, charitable, public-research and personal
+noncommercial use. Commercial use requires a separate written agreement with
+the maintainer.
 
 ## Layout
 
 ```
 CapsulePredictor/
-├── setupPath.m
+├── setupPath.m                      # add toolbox folders to the MATLAB path
+├── capsulePredictor_selftest.m      # quick / full install self-test
+├── CHANGELOG.md  CITATION.cff  .zenodo.json  DISCLAIMER.md  LICENSE
 ├── reference_data/
-│   ├── trained_model.mat            # frozen GLME, PCA, calibration
-│   └── FirminLilacHistogram.mat     # axon-diameter histogram
+│   ├── models/                      # compact models: pam, vta, efield, distance (.mat)
+│   └── FirminLilacHistogram.mat     # axon-diameter histogram (Firmin et al. 2014)
 ├── connectome/
-│   └── PLIC_Sahin2026/              # 20 segment .mat files (~10 MB);
-│                                    # auto-copied into Lead-DBS on first run
+│   └── PLIC_Sahin2026/              # 20 segment .mat files (~10 MB), auto-copied into Lead-DBS
+├── docs/
+│   └── VALIDATION.md                # release validation on test leads, recorded commits
+├── tests/                           # unit tests and self-test expected outputs
 └── src/
-    ├── capsulePredictor.m           # public entry
-    ├── extract_plic_activations.m   # JSON -> wPAM
-    ├── predict_capsule.m            # GLME predict + Wald CI
-    ├── helpers/                     # internal helpers
-    └── gui/                         # uifigure StimTable interface
+    ├── capsulePredictor.m           # public entry point (GUI)
+    ├── env/capsule_version.m        # version string (Chat 2)
+    ├── predict_capsule.m            # model apply layer (marginalised GLME + 95 % CI)
+    ├── extract_plic_activations.m   # OSS-DBS JSON -> diameter-weighted PAM features
+    ├── features/                    # compute_feature_{pam,vta,efield,distance}.m, prepare_patient_context.m
+    ├── env/                         # pinned OSS-DBS environment, Lead-DBS compatibility check, provenance
+    ├── helpers/                     # run_capsule_pipeline.m, stimtable_*.m, OSS-DBS option builders
+    ├── gui/                         # uifigure StimTable interface
+    └── stimfit/                     # StimFit-only helpers (not on the CapsulePredictor path)
 ```
 
 ## Reporting issues
 
-Please report bugs, unexpected predictions,
-or surprising GUI behaviour directly to the maintainer (jan.roediger@charite.de) with:
+Please report bugs, unexpected predictions or surprising GUI behaviour via
+the GitHub issue tracker or directly to the maintainer
+(jan.roediger@charite.de) with:
 
-- the patient sub-folder name (`sub-XYZ`)
+- the CapsulePredictor version (`capsule_version`) and the
+  `LeadDBSCommit` / `EnvVersion` values of the affected row
 - the StimTable row that failed (paste it from MATLAB or attach
-  `StimTable.mat`)
-- the full MATLAB error / Lead-DBS log if available — tick the **Verbose
-  output** checkbox in the GUI before re-running to capture it.
+  `StimTable.mat`; it contains no imaging data)
+- the full MATLAB error / Lead-DBS log if available (tick **Verbose
+  output** before re-running to capture it)
