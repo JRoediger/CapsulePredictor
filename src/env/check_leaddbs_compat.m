@@ -197,8 +197,15 @@ if ~isempty(o.PatientDir) && ~isempty(o.EnvPath)
         vs.butenko_calcPAM = 1; vs.butenko_calcVAT = 0; vs.butenko_segmAlg = 'SPM';
         options.prefs.machine.vatsettings = vs;
         S = ea_initializeS('capsule_compat_check', options);
-        [~, ~, env] = evalc('ea_prepare_ossdbs(options, S)');
-        if isa(env, 'ea_ext_env') && strcmp(strip(env.path, 'right', filesep), strip(o.EnvPath, 'right', filesep))
+        % ea_prepare_ossdbs returns [settings, S, env] at 89ff5606c; capture every output and
+        % pick the ea_ext_env instance so a changed output order upstream does not break the check.
+        outs = cell(1, max(1, nargout('ea_prepare_ossdbs')));
+        [~, outs{:}] = evalc('ea_prepare_ossdbs(options, S)');
+        env = [];
+        for k = 1:numel(outs)
+            if isa(outs{k}, 'ea_ext_env'), env = outs{k}; break; end
+        end
+        if ~isempty(env) && strcmp(strip(env.path, 'right', filesep), strip(o.EnvPath, 'right', filesep))
             add('ext_oss_env_hook_dynamic', 'pass', sprintf('ea_prepare_ossdbs returned ea_ext_env(%s)', o.EnvPath));
         else
             add('ext_oss_env_hook_dynamic', 'fail', 'ea_prepare_ossdbs did not return an ea_ext_env for the given path');

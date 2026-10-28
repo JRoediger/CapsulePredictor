@@ -12,7 +12,7 @@ function result = capsulePredictor_selftest(level, patientDir, varargin)
 %                   functions the GUI uses. If tests/selftest_expected/<fingerprint>.json exists for
 %                   this patient, outputs are compared with tolerances; otherwise invariants are checked
 %                   and a candidate expected file is written to tempdir for the maintainer to promote.
-%   ... = capsulePredictor_selftest(..., 'FeatureSets', {'pam','distance'}, 'Keep', true, 'Throw', false)
+%   ... = capsulePredictor_selftest(..., 'FeatureSets', {'pam','distance'}, 'Keep', true, 'Throw', false, 'Side', 'left')
 %
 % result: struct with .ok, .level, .checks (table name/status/detail/seconds), .report (compat report),
 %         .expected_candidate (path, full level without stored expectations only)
@@ -24,7 +24,7 @@ function result = capsulePredictor_selftest(level, patientDir, varargin)
 if nargin < 1 || isempty(level), level = 'quick'; end
 if nargin < 2, patientDir = ''; end
 % quick level with name-value options only: capsulePredictor_selftest('quick', 'Throw', false)
-if ischar(patientDir) && any(strcmpi(patientDir, {'FeatureSets', 'Keep', 'Throw'}))
+if ischar(patientDir) && any(strcmpi(patientDir, {'FeatureSets', 'Keep', 'Throw', 'Side'}))
     varargin = [{patientDir}, varargin];
     patientDir = '';
 end
@@ -37,6 +37,7 @@ p = inputParser;
 p.addParameter('FeatureSets', {'pam', 'vta', 'efield', 'distance'}, @iscellstr);
 p.addParameter('Keep', false, @islogical);
 p.addParameter('Throw', true, @islogical);
+p.addParameter('Side', '', @(x) ischar(x) && any(strcmpi(x, {'', 'left', 'right'})));   % full level: hemisphere of the e2e rows (default: first with a reconstruction)
 p.parse(varargin{:});
 o = p.Results;
 
@@ -155,12 +156,14 @@ if strcmp(level, 'full') && ~isempty(envPath)
     if haveExpected
         E = jsondecode(fileread(expFile));
         rows = E.rows;
-        fprintf('Stored expectations found for %s (%s).\n', fp, E.created);
+        rows = rows(ismember({rows.featureset}, o.FeatureSets));   % 'FeatureSets' also narrows stored rows
+        fprintf('Stored expectations found for %s (%s): %d of %d rows selected.\n', fp, E.created, numel(rows), numel(E.rows));
     else
-        rows = default_rows(patientDir, o.FeatureSets);
+        rows = default_rows(patientDir, o.FeatureSets, o.Side);
         fprintf('No stored expectations for %s: invariants only; a candidate file will be written.\n', fp);
     end
     runLabel = sprintf('CapsulePredictor_selftest_%s', char(datetime('now', 'Format', 'yyyyMMddHHmmss')));
+    rows = rows(:)';                      % jsondecode returns a column struct array; keep one orientation
     outRows = rows;
     for r = 1:numel(rows)
         row = rows(r);
@@ -201,7 +204,8 @@ if strcmp(level, 'full') && ~isempty(envPath)
     end
     % monotonicity across amplitudes within a feature set (warn only)
     for fs = unique({rows.featureset})
-        sel = find(strcmp({outRows.featureset}, fs{1}) & arrayfun(@(x) isfield(x, 'result') && ~isempty(x.result), outRows));
+        hasRes = arrayfun(@(x) isfield(x, 'result') && ~isempty(x.result), outRows);
+        sel = find(strcmp({outRows.featureset}, fs{1}) & hasRes(:)');
         if numel(sel) >= 2
             [~, ord] = sort([outRows(sel).amplitude]);
             pr = arrayfun(@(x) x.result.prob, outRows(sel(ord)));
@@ -237,7 +241,8 @@ if strcmp(level, 'full') && ~isempty(envPath)
         for i = 1:numel(d)
             try
                 rmdir(fullfile(d(i).folder, d(i).name), 's');
-            catch
+            catch ME
+                fprintf('Could not remove run folder %s (%s); delete it by hand.\n', d(i).name, ME.message);
             end
         end
     end
@@ -280,14 +285,20 @@ function id = subject_id(patientDir)
 [~, id] = fileparts(strip(patientDir, 'right', filesep));
 end
 
-function rows = default_rows(patientDir, featureSets)
-% Two amplitudes on contact 2 of the first hemisphere with a reconstruction; one row per feature
+function rows = default_rows(patientDir, featureSets, side)
+% Two amplitudes on contact 2 of the first hemisphere with a reconstruction (or 'Side'); one row per feature
 % set and amplitude. Fast feature sets first so a failure surfaces early. 1.0 mA is included because
 % the E-field and VTA engines run their own OSS-DBS configuration (calcPAM=0, calcVAT=1) at 1.0 mA.
 recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
 recon = load(fullfile(recoFiles(1).folder, recoFiles(1).name));
 hemi = 'right';
 if isempty(recon.reco.props(1).elmodel), hemi = 'left'; end
+if nargin >= 3 && ~isempty(side)
+    hemi = lower(side);
+    idx = 1 + strcmp(hemi, 'left');
+    assert(numel(recon.reco.props) >= idx && ~isempty(recon.reco.props(idx).elmodel), ...
+        'capsulePredictor_selftest:noReco', 'No reconstruction for the %s hemisphere in %s', hemi, patientDir);
+end
 order = {'distance', 'efield', 'vta', 'pam'};
 featureSets = order(ismember(order, featureSets));
 rows = struct('featureset', {}, 'hemisphere', {}, 'amplitude', {}, 'contact', {}, 'ipg', {}, 'pulsewidth', {});
