@@ -76,8 +76,14 @@ amp = double(row.Amplitude_mA);
 
 % ---- [1/3] context ---------------------------------------------------
 fprintf('   [1/3] Patient context (%s, %s side)...\n', fs.key, side);
-if isempty(ctx) || ~isstruct(ctx) || ~isfield(ctx, 'side') || ~strcmp(ctx.side, side)
-    ctx = prepare_patient_context(patientDir, side);
+conductor = 'spm';                                   % optional StimTable column 'Conductor'
+if (istable(row) && any(strcmp(row.Properties.VariableNames, 'Conductor'))) || (isstruct(row) && isfield(row, 'Conductor'))
+    c = char(string(row.Conductor(1)));
+    if ~isempty(c) && ~strcmpi(c, '<missing>'), conductor = lower(c); end
+end
+if isempty(ctx) || ~isstruct(ctx) || ~isfield(ctx, 'side') || ~strcmp(ctx.side, side) ...
+        || ~isfield(ctx, 'conductor') || ~strcmp(ctx.conductor, conductor)
+    ctx = prepare_patient_context(patientDir, side, false, conductor);
     ctx.side = side;
 end
 ctx.verbose = verbose;
