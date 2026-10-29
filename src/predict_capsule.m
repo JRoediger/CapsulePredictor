@@ -86,8 +86,13 @@ etaHi = eta + q * se;
 use_marg = ~isempty(model.re_cov) && (~isfield(model, 'marginalizeRE') || logical(model.marginalizeRE));
 if use_marg
     P = model.re_cov;
-    assert(isequal(size(P), [2 2]), 're_cov must be 2x2 [(Intercept), cond]');
-    v = P(1,1) + 2*COND*P(1,2) + COND^2*P(2,2);
+    if isequal(size(P), [2 2])                 % (cond|hemID): pooled models, variance of b0 + b1*cond
+        v = P(1,1) + 2*COND*P(1,2) + COND^2*P(2,2);
+    elseif isscalar(P)                         % (1|hemID): postop-only models, intercept variance
+        v = P(1,1);
+    else
+        error('predict_capsule:reCov', 're_cov must be 2x2 [(Intercept), cond] or 1x1 [(Intercept)]');
+    end
     prob  = local_gh(eta,   v);
     ciLow = local_gh(etaLo, v);
     ciUp  = local_gh(etaHi, v);

@@ -72,14 +72,23 @@ assert(any(strcmp(side, {'left','right'})), ...
 amp = double(row.Amplitude_mA);
 
 % ---- model -----------------------------------------------------------
-[model, modelFile, modelHash] = resolve_model(model, fs.key);
+[model, modelFile, modelHash] = resolve_model(model, fs);
 
 % ---- [1/3] context ---------------------------------------------------
 fprintf('   [1/3] Patient context (%s, %s side)...\n', fs.key, side);
-conductor = 'spm';                                   % optional StimTable column 'Conductor'
+% The conductor is a property of the model (registry). The optional StimTable column
+% 'Conductor' may still override it for the published SPM models (experimental runs,
+% e.g. the Part C diagnostics); a model that declares another conductor always wins.
+conductor = fs.conductor; if strcmp(conductor, 'none'), conductor = 'spm'; end
 if (istable(row) && any(strcmp(row.Properties.VariableNames, 'Conductor'))) || (isstruct(row) && isfield(row, 'Conductor'))
     c = char(string(row.Conductor(1)));
-    if ~isempty(c) && ~strcmpi(c, '<missing>'), conductor = lower(c); end
+    if ~isempty(c) && ~strcmpi(c, '<missing>') && ~strcmpi(c, conductor)
+        if strcmp(fs.conductor, 'spm') && fs.published
+            conductor = lower(c);
+        else
+            warning('run_capsule_pipeline:conductor', 'Row asks for conductor "%s" but model %s is a %s model; using %s.', c, fs.key, fs.conductor, conductor);
+        end
+    end
 end
 if isempty(ctx) || ~isstruct(ctx) || ~isfield(ctx, 'side') || ~strcmp(ctx.side, side) ...
         || ~isfield(ctx, 'conductor') || ~strcmp(ctx.conductor, conductor)
@@ -165,9 +174,10 @@ if cond, out = a; else, out = b; end
 end
 
 
-function [model, modelFile, modelHash] = resolve_model(model, key)
-% Load reference_data/models/<key>.mat once per session (persistent cache)
+function [model, modelFile, modelHash] = resolve_model(model, fs)
+% Load reference_data/models/<fs.key>.mat once per session (persistent cache)
 % and hash the file; a model struct passed by the caller is used as is.
+key = fs.key;
 persistent CACHE
 if isempty(CACHE), CACHE = containers.Map(); end
 
@@ -199,10 +209,16 @@ else
     error('run_capsule_pipeline:model', 'model must be [], a file name or a struct.');
 end
 
-if isfield(model, 'feature_set') && ~strcmpi(char(string(model.feature_set)), key)
+% The model file declares its feature family (feature_set) and, for registry models
+% beyond the published four, its registry name (model_name); both must match.
+if isfield(model, 'feature_set') && ~strcmpi(char(string(model.feature_set)), fs.family)
     warning('run_capsule_pipeline:modelmismatch', ...
-        'Model file declares feature set "%s" but "%s" was requested.', ...
-        char(string(model.feature_set)), key);
+        'Model file declares feature family "%s" but model %s (family %s) was requested.', ...
+        char(string(model.feature_set)), key, fs.family);
+end
+if isfield(model, 'model_name') && ~strcmpi(char(string(model.model_name)), key)
+    warning('run_capsule_pipeline:modelmismatch', ...
+        'Model file declares registry name "%s" but "%s" was requested.', char(string(model.model_name)), key);
 end
 end
 

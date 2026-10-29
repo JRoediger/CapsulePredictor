@@ -17,8 +17,9 @@ function capsulePredictor(patientDir)
 %     table is migrated in place, the original is kept as a backup copy).
 %   - Opens an editable table; each row is one stimulation setting
 %     (hemisphere, amplitude, pulse width, contact and case fractions)
-%     evaluated with one feature set: ten-segment PAM (primary), VTA,
-%     E-field or distance (see stimtable_featuresets).
+%     evaluated with one model of the registry: the published ten-segment
+%     PAM (primary), VTA, E-field or distance models, or a StimFit-facing
+%     *_postop model (see stimtable_featuresets).
 %   - On 'Run', validates rows then executes feature extraction and the
 %     marginalised GLME prediction for any row whose PredictedProb is NaN.
 %     The table is saved after every row so an interrupted batch resumes.

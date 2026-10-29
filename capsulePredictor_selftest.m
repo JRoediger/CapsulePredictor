@@ -158,6 +158,14 @@ if strcmp(level, 'full') && ~isempty(envPath)
         rows = E.rows;
         rows = rows(ismember({rows.featureset}, o.FeatureSets));   % 'FeatureSets' also narrows stored rows
         fprintf('Stored expectations found for %s (%s): %d of %d rows selected.\n', fp, E.created, numel(rows), numel(E.rows));
+        % requested feature sets without stored rows (e.g. models added after the file was
+        % frozen) run with invariants only and are reported as such
+        extra = default_rows(patientDir, setdiff(o.FeatureSets, unique({E.rows.featureset})), o.Side);
+        if ~isempty(extra)
+            fprintf('No stored expectations for %s: invariants only.\n', strjoin(unique({extra.featureset}), ', '));
+            for e = 1:numel(extra), extra(e).expected = []; extra(e).tol = []; end
+            rows = [rows(:); reshape(orderfields(extra, rows), [], 1)];
+        end
     else
         rows = default_rows(patientDir, o.FeatureSets, o.Side);
         fprintf('No stored expectations for %s: invariants only; a candidate file will be written.\n', fp);
@@ -175,11 +183,12 @@ if strcmp(level, 'full') && ~isempty(envPath)
             ctx.options.prefs.ext_oss_env = envPath;
             stimRow = row_to_stimrow(row, ctx);
             stimLabel = sprintf('%s_r%02d', runLabel, r);
-            switch row.featureset
-                case 'pam',      feat = compute_feature_pam(stimRow, stimLabel, patientDir, ctx);
-                case 'efield',   feat = compute_feature_efield(stimRow, stimLabel, patientDir, ctx);
-                case 'vta',      feat = compute_feature_vta(stimRow, stimLabel, patientDir, ctx);
-                case 'distance', feat = compute_feature_distance(stimRow, patientDir, ctx);
+            fsr = stimtable_featuresets(row.featureset);            % registry dispatch (engine, signature)
+            ctx.conductor = fsr.conductor; if strcmp(ctx.conductor, 'none'), ctx.conductor = 'spm'; end
+            if fsr.takesStimLabel
+                feat = fsr.engine(stimRow, stimLabel, patientDir, ctx);
+            else
+                feat = fsr.engine(stimRow, patientDir, ctx);
             end
             model = load(fullfile(root, 'reference_data', 'models', [row.featureset, '.mat']));
             [prob, lo, up] = predict_capsule(feat, row.amplitude, model);
@@ -187,7 +196,7 @@ if strcmp(level, 'full') && ~isempty(envPath)
             % invariants
             assert(all(isfinite(feat)) && numel(feat) == 10, 'feature vector not finite 1x10');
             assert(prob >= 0 && prob <= 1 && lo <= prob && prob <= up, 'probability / CI out of order');
-            if haveExpected
+            if isfield(row, 'expected') && ~isempty(row.expected)
                 dp = abs(prob - row.expected.prob);
                 df = max(abs(feat(:) - row.expected.feat(:)));
                 if dp <= row.tol.prob && df <= row.tol.feat_abs
@@ -197,6 +206,57 @@ if strcmp(level, 'full') && ~isempty(envPath)
                 end
             else
                 C(end+1, :) = {name, 'pass', sprintf('p=%.3f [%.3f, %.3f], invariants only', prob, lo, up), toc(t)}; %#ok<AGROW>
+            end
+        catch ME
+            C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+        end
+    end
+    % 7 fastfield basis: superposition of StimFit's per-contact templates against a direct
+    % OSS-DBS solve of the same fractionated configuration in the same representation
+    % (lattice -> StimFit grid -> fibre nodes). Only when the patient has a StimFit library
+    % and a fastfield model was requested; acceptance from the 2026-10-29 validation.
+    ffSets = o.FeatureSets(cellfun(@(k) strcmp(stimtable_featuresets(k).representation, 'fastfield'), o.FeatureSets));
+    if ~isempty(ffSets)
+        t = tic; name = 'superposition';
+        try
+            hemi = rows(1).hemisphere;
+            ctx = prepare_patient_context(patientDir, hemi); ctx.options.prefs.ext_oss_env = envPath; ctx.conductor = 'spm';
+            Lib = stimfit_library_paths(patientDir, hemi, 'spm', ctx.numContacts);
+            if ~Lib.complete
+                C(end+1, :) = {name, 'skip', sprintf('no StimFit library for the %s side (%d files missing)', hemi, numel(Lib.missing)), toc(t)}; %#ok<AGROW>
+            else
+                frac = zeros(1, ctx.numContacts); frac(min(2, ctx.numContacts)) = -33; frac(min(3, ctx.numContacts)) = -33; frac(min(4, ctx.numContacts)) = -34;
+                vars = [{'Hemisphere', 'Amplitude_mA', 'PulseWidth_us', 'IPG'}, arrayfun(@(k) sprintf('c%d', k), 1:ctx.numContacts, 'UniformOutput', false)];
+                fracRow = cell2table([{categorical(string(hemi), {'left', 'right'}), 1.0, 60, 100}, num2cell(frac)], 'VariableNames', vars);
+                fmB = fastfield_reference_fiber_max(fracRow, patientDir, ctx);                        % basis superposition
+                ctx.verbose = false; [~, dinfo] = efield_reference_fiber_max(fracRow, patientDir, ctx); % direct solve (cached per configuration)
+                csv = fullfile(patientDir, 'stimulations', 'native', dinfo.label, ['OSS_sim_files_' ctx.sideTag], 'Results', 'E_field_Lattice.csv');
+                if ~isfile(csv)
+                    C(end+1, :) = {name, 'skip', 'direct solve served from cache without its run folder; delete the cache entry to re-solve', toc(t)}; %#ok<AGROW>
+                else
+                    tpl = lattice_csv_to_template(csv, Lib.gridFile, 1.0);
+                    g = load(Lib.gridFile); Gn = reshape(double(g.grid_native(:, :, :, 1:3)), [], 3); valid = all(isfinite(tpl), 2);
+                    fmD = zeros(10, 100);
+                    Fd = arrayfun(@(d) scatteredInterpolant(Gn(valid, :), tpl(valid, d), 'linear', 'none'), 1:3, 'UniformOutput', false);
+                    for s = 1:10
+                        fibs = double(ctx.segs_native{s}); V = [Fd{1}(fibs(:, 1:3)), Fd{2}(fibs(:, 1:3)), Fd{3}(fibs(:, 1:3))];
+                        mag = sqrt(sum(V .^ 2, 2)); id = fibs(:, 4);
+                        for f = 1:100, v = mag(id == f); v = v(isfinite(v)); if ~isempty(v), fmD(s, f) = max(v); end; end
+                    end
+                    m = fmD > 20; ratio = median(fmB(m) ./ fmD(m));
+                    mdl = load(fullfile(root, 'reference_data', 'models', 'logfield_postop.mat'));
+                    dpMax = 0;
+                    for A = [1 3 5]
+                        pB = predict_capsule(aggregate_logfield(fmB, A, 1), A, mdl); pD = predict_capsule(aggregate_logfield(fmD, A, 1), A, mdl);
+                        dpMax = max(dpMax, abs(pB - pD));
+                    end
+                    detail = sprintf('peak ratio basis/direct %.3f (n=%d), max |dp| %.3f at 1/3/5 mA', ratio, nnz(m), dpMax);
+                    if abs(ratio - 1) <= 0.03 && dpMax <= 0.02
+                        C(end+1, :) = {name, 'pass', detail, toc(t)}; %#ok<AGROW>
+                    else
+                        C(end+1, :) = {name, 'fail', [detail, ' (tol: ratio within 0.97-1.03, |dp| <= 0.02)'], toc(t)}; %#ok<AGROW>
+                    end
+                end
             end
         catch ME
             C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
@@ -229,7 +289,7 @@ if strcmp(level, 'full') && ~isempty(envPath)
             if isfield(cand.rows(r), 'result') && ~isempty(cand.rows(r).result)
                 cand.rows(r).expected = cand.rows(r).result;
             end
-            cand.rows(r).tol = struct('prob', 0.15, 'feat_abs', default_feat_tol(cand.rows(r).featureset));
+            cand.rows(r).tol = default_tol(cand.rows(r).featureset);
         end
         cand.rows = rmfield(cand.rows, 'result');
         result.expected_candidate = fullfile(tempdir, [fp, '.json']);
@@ -299,7 +359,10 @@ if nargin >= 3 && ~isempty(side)
     assert(numel(recon.reco.props) >= idx && ~isempty(recon.reco.props(idx).elmodel), ...
         'capsulePredictor_selftest:noReco', 'No reconstruction for the %s hemisphere in %s', hemi, patientDir);
 end
-order = {'distance', 'efield', 'vta', 'pam'};
+% registry order: fast sets first (distance, fastfield models), then the lattice solves, PAM last
+reg = stimtable_featuresets();
+cost = cellfun(@(r, o) 2 * strcmp(r, 'lattice') + 3 * (o), {reg.representation}, {reg.needsOSS}) + 10 * strcmp({reg.family}, 'pam');
+[~, ord] = sort(cost); order = {reg(ord).key};          % sort is stable: ties keep registry order
 featureSets = order(ismember(order, featureSets));
 rows = struct('featureset', {}, 'hemisphere', {}, 'amplitude', {}, 'contact', {}, 'ipg', {}, 'pulsewidth', {});
 for fs = featureSets
@@ -309,18 +372,38 @@ for fs = featureSets
 end
 end
 
-function tol = default_feat_tol(featureset)
-switch featureset
-    % Tolerances from the 0.2.0 release validation (docs/VALIDATION.md): the
-    % simulation-based engines reproduce the paper's predictions and contact
-    % ranking, not the feature values to the point, because OSS-DBS meshing,
-    % lattice and axon seeding differ between builds. |dprob| <= 0.15 is the
-    % primary criterion; the feature tolerances bound the observed deviations.
-    case 'pam',      tol = 20.0;    % percent activation points (observed max 14.6)
-    case 'vta',      tol = 35.0;    % percent of fibres (observed max 32 at 3 mA)
-    case 'efield',   tol = 250.0;   % V/m (observed max 221 at 3 mA, fibres at the contact)
-    case 'distance', tol = 1e-6;    % mm, pure geometry (observed 0)
+function tol = default_tol(featureset)
+% Tolerances of a frozen end-to-end row: struct('prob', ..., 'feat_abs', ...).
+%
+% Lattice and PAM models (0.2.0 release validation, docs/VALIDATION.md): the
+% simulation-based engines reproduce the paper's predictions and contact
+% ranking, not the feature values to the point, because OSS-DBS meshing,
+% lattice and axon seeding differ between builds. |dprob| <= 0.15 is the
+% primary criterion; the feature tolerances bound the observed deviations.
+%
+% Fastfield models (StimFit integration, 2026-10-29): no solve of their own;
+% features are read from the patient's StimFit library, which a fresh solve
+% on the pinned environment reproduced exactly (ratio 1.0000). The only
+% sources of change are the code path and a regenerated library, so the
+% tolerances are tight: |dprob| <= 0.02 (the superposition acceptance).
+fsr = stimtable_featuresets(featureset);
+if strcmp(fsr.representation, 'fastfield')
+    switch fsr.family
+        case 'vta',      f = 2.0;   % percent of fibres
+        case 'efield',   f = 5.0;   % V/m
+        case 'logfield', f = 0.05;  % log(1 + V/m)
+    end
+    tol = struct('prob', 0.02, 'feat_abs', f);
+    return
 end
+switch fsr.family
+    case 'pam',      f = 20.0;    % percent activation points (observed max 14.6)
+    case 'vta',      f = 35.0;    % percent of fibres (observed max 32 at 3 mA)
+    case 'efield',   f = 250.0;   % V/m (observed max 221 at 3 mA, fibres at the contact)
+    case 'logfield', f = 0.5;     % log(1 + V/m)
+    case 'distance', f = 1e-6;    % mm, pure geometry (observed 0)
+end
+tol = struct('prob', 0.15, 'feat_abs', f);
 end
 
 function stimRow = row_to_stimrow(row, ctx)

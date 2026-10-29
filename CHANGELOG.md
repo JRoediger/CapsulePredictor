@@ -4,6 +4,42 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] – branch `homogeneous` (towards 1.0.0)
+
+Integration with StimFit v2: one E-field library per patient, CapsulePredictor
+hosts every model option and StimFit selects a model by name
+(`F:\IC-PAM\STIMFIT_INTEGRATION_PLAN.md`, decisions of 2026-10-29).
+
+### Added
+- Model registry (`stimtable_featuresets`): a registry key is the StimTable
+  `FeatureSet` value and the model file name; every entry declares its
+  family, conductor, representation and training cohort. The four published
+  keys are unchanged and remain the default.
+- Three StimFit-facing models, trained postop-only on the fastfield
+  representation (CapsPAM `scripts/main/export_models_stimfit_postop.m`):
+  `vta_postop`, `efield_postop`, `logfield_postop`
+  (`reference_data/models/`, `SHA256SUMS`).
+- Fastfield feature engine (`fastfield_reference_fiber_max`,
+  `compute_feature_fastfield`): per-fibre peak fields superposed from the
+  patient's StimFit E-field library (per-contact templates on the warped
+  StimFit grid), basis cached per hemisphere, seconds per row for any
+  contact configuration; no OSS-DBS run. `aggregate_logfield` for the
+  log-field family. `stimfit_library_paths` locates the library.
+- Conductor option `homogeneous` (ColeCole4 grey matter everywhere) for the
+  simulation engines via a guarded path shadow of `ea_segment_MRI`
+  (`capsule_homogeneous_override`); no model uses it yet.
+- Self-test: registry-driven end-to-end rows; `superposition`
+  check (basis against a direct solve of a fractionated configuration in
+  the same representation, peak ratio within 3 %, |dp| <= 0.02); unit tests
+  for the log-field aggregation and a synthetic-library superposition test.
+
+### Changed
+- `predict_capsule` accepts an intercept-only random-effects block (1x1
+  `re_cov`, the postop-only models) besides the paper's 2x2 block.
+- `run_capsule_pipeline` takes the conductor from the model's registry
+  entry; the optional StimTable column `Conductor` still overrides it for
+  the published SPM models (experimental runs).
+
 ## [0.2.0] – 2026-10-29
 
 Resubmission version (0.1 was the pre-publication beta); 1.0.0 follows at
