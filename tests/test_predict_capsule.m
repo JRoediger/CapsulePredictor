@@ -10,7 +10,8 @@ here = fileparts(mfilename('fullpath'));
 root = fileparts(here);
 addpath(fullfile(root, 'src'));
 tc.TestData.modelsDir = fullfile(root, 'reference_data', 'models');
-tc.TestData.sets = {'pam', 'vta', 'efield', 'distance'};
+addpath(fullfile(root, 'src', 'helpers'), fullfile(root, 'src', 'features'));
+tc.TestData.sets = {stimtable_featuresets().key};        % every registry model, published and StimFit-facing
 tc.TestData.tolBit = 1e-10;   % same as the self-test's apply-layer check and the eta/se checks below; 1e-12 failed on Linux by 1.05e-12 (pam row 3 ci_up, R2024b)
 end
 
@@ -26,12 +27,19 @@ req = {'feature_set', 'glme_coef', 'glme_coef_names', 'glme_cov', 're_cov', 're_
 for s = tc.TestData.sets
     m = loadModel(tc, s{1});
     for r = req, tc.verifyTrue(isfield(m, r{1}), sprintf('%s: missing %s', s{1}, r{1})); end
-    tc.verifyEqual(char(m.feature_set), s{1});
+    fsr = stimtable_featuresets(s{1});
+    tc.verifyEqual(char(m.feature_set), fsr.family, sprintf('%s: feature_set must be the family', s{1}));
+    if ~fsr.published, tc.verifyEqual(char(m.model_name), s{1}, sprintf('%s: model_name must be the registry key', s{1})); end
     tc.verifyEqual(size(m.pca_coeff), [10 4]);
     tc.verifyEqual(numel(m.pca_mu), 10);
     tc.verifyEqual(numel(m.glme_coef), numel(m.glme_coef_names));
     tc.verifyEqual(size(m.glme_cov), numel(m.glme_coef) * [1 1]);
-    tc.verifyEqual(size(m.re_cov), [2 2]);
+    if strcmp(fsr.cohort, 'postop')        % (1|hemID): intercept-only block, no cond term
+        tc.verifyEqual(size(m.re_cov), [1 1]);
+        tc.verifyFalse(any(contains(m.glme_coef_names, 'cond')));
+    else                                   % (cond|hemID): the paper's pooled models
+        tc.verifyEqual(size(m.re_cov), [2 2]);
+    end
     tc.verifyTrue(logical(m.marginalizeRE));
     tc.verifyEqual(m.feature_recipe.cond_pinned, 1);
     tc.verifyTrue(any(strcmp(m.metadata.ci_quantile, {'t', 'z'})));

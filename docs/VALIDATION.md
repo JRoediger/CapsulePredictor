@@ -220,5 +220,35 @@ Features agree to the printed precision in every segment, including the two segm
 that Lead-DBS's pre-filter removes on lead B at 1 mA. The frozen self-test expectation
 (ten-file run) therefore stays valid and the self-test passes with the merged default.
 
+## Fastfield representation and basis engine (branch `homogeneous`, 2026-10-29)
+
+Context: StimFit v2 and CapsulePredictor share one E-field library per patient. StimFit's generator
+(`generate_EF_in_native_ossdbs.m`) solves each contact monopolar at 5 mA with the same settings as
+CapsulePredictor's lattice engine (SPM segmentation, ColeCole4, electrode removed, no encapsulation,
+0.33 mm lattice, same pinned OSS-DBS env and Lead-DBS commit) and stores the field interpolated onto
+its warped 0.4 mm grid (one "template" per contact). The StimFit-facing `*_postop` models read that library
+and superpose it (the fastfield representation); the lattice models keep their own solves.
+
+Same solve, checked on test lead A (`_PRIVATE_do_not_commit/integration_validation_2026-10-28/
+stimfit_equiv_leadA.m`) and on one cohort hemisphere with a StimFit library: a fresh engine solve
+equals StimFit's template exactly (ratio 1.0000, corr 1.0000); CapsulePredictor's direct fractionated solve (c1 33 %, c2 33 %, c5 34 %)
+against the superposition of StimFit's monopolar templates on the StimFit grid: ratio 0.999 (IQR
+0.993 - 1.007) for |E| > 20 V/m, VTA Dice 0.992. Per-fibre peaks read from the template are 4.8 %
+lower than nearest-voxel peaks of the lattice export (interpolation smooths peaks), which is why the
+`*_postop` models were trained on the fastfield representation instead of reusing the published models.
+
+Superposition inside CapsulePredictor (`stimfit_superpose_leadA.m`, lead A right, same configuration):
+per-fibre peaks superposed from three 1 mA monopolar solves vs the direct solve, ratio 0.992 (IQR
+0.979 - 1.004), corr 0.997, max |difference| 3.5 V/m; probability of the E-field model within 0.011 at
+1 - 7 mA. Acceptance adopted for the self-test `superposition` check: peak ratio within 0.97 - 1.03,
+|dp| <= 0.02 (`logfield_postop` at 1, 3, 5 mA).
+
+The `*_postop` models (CapsPAM `scripts/main/export_models_stimfit_postop.m`, leave-one-patient-out
+on the 22 postop hemispheres with fastfield features; the SPM fields of one patient, whose
+paper export predates a re-reconstruction, were regenerated on its current reconstruction): COD / AUC with (1|hemID): VTA 31.0 % / 0.954, E-field 28.0 % / 0.969, log E-field
+33.5 % / 0.974; lattice counterparts on the same rows 29.9 / 31.9 / 33.5 %. In-sample reproduction of
+the compact model files 1e-15; CI quantile t; golden rows in each file (unit tests
+`tests/test_predict_capsule.m`, `tests/test_features.m` incl. a synthetic-library superposition test).
+
 ## Pending
 
