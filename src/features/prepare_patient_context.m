@@ -1,9 +1,10 @@
-function ctx = prepare_patient_context(patientDir, side, verbose)
+function ctx = prepare_patient_context(patientDir, side, verbose, conductor)
 % PREPARE_PATIENT_CONTEXT  Everything the feature engines need for one
 % patient hemisphere, computed once and reused across StimTable rows.
 %
 %   ctx = prepare_patient_context(patientDir, side)
 %   ctx = prepare_patient_context(patientDir, side, verbose)
+%   ctx = prepare_patient_context(patientDir, side, verbose, conductor)   'spm' (default) | 'homogeneous'
 %
 % Inputs
 %   patientDir - Lead-DBS BIDS subject derivative folder (.../leaddbs/sub-XXX)
@@ -58,7 +59,9 @@ ctx.hasScrf = isfield(ctx.reco, 'scrf') && isfield(ctx.reco.scrf, 'coords_mm') &
 
 % Lead-DBS options (training-time OSS-DBS configuration; the environment
 % hook options.prefs.ext_oss_env is set inside build_options_for_pam).
-ctx.options     = build_options_for_pam(patientDir);
+if nargin < 4 || isempty(conductor), conductor = 'spm'; end
+ctx.options     = build_options_for_pam(patientDir, 'Conductor', conductor);
+ctx.conductor   = conductor;
 % The bundled PLIC_Sahin2026 connectome must sit in <leaddbs>/connectomes for OSS-DBS to find it.
 % The GUI installs it on launch; headless callers (run_capsule_pipeline, self-test) get the same
 % idempotent no-op here. Found in the 0.2.0 upstream smoke test: a fresh Lead-DBS checkout without
