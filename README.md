@@ -85,7 +85,8 @@ after every completed row.
    `ensure_capsule_ossdbs_env` is also called automatically on the first run, so step 2 can be skipped;
    running it explicitly shows the progress of the download.
 3. On first launch the bundled `PLIC_Sahin2026` tract is copied into
-   `<leaddbs>/connectomes/dMRI_MultiTract/`.
+   `<leaddbs>/connectomes/dMRI_MultiTract/`; the first PAM run writes the merged
+   one-file-per-hemisphere copy `PLIC_Sahin2026_merged_full_merged/` next to it.
 
 What gets installed where:
 
@@ -108,7 +109,8 @@ commit's declared `ngsolve==6.2.2307` returns spatially constant fields with num
 
 ```matlab
 capsulePredictor_selftest                  % quick: seconds, no patient data
-capsulePredictor_selftest('full', patientDir)   % ~30 min, runs every feature set end-to-end
+capsulePredictor_selftest('full', patientDir)   % ~25 min, runs every feature set end-to-end
+capsulePredictor_selftest('full', patientDir, 'Side', 'left')   % pin the hemisphere (default: first with a reconstruction)
 ```
 
 The quick level checks the Lead-DBS entry points CapsulePredictor calls, the `ext_oss_env` hook,
@@ -128,7 +130,7 @@ include these when reporting an issue.
 
 ```matlab
 capsule_env_uninstall                        % removes the pinned environment and the CapsulePredictor MATLAB preference
-capsule_env_uninstall('What', 'all')         % also removes the PLIC_Sahin2026 copy inside Lead-DBS
+capsule_env_uninstall('What', 'all')         % also removes the PLIC_Sahin2026 copies (plain and merged) inside Lead-DBS
 capsule_env_uninstall('DryRun', true)        % lists what would be removed
 ```
 
@@ -207,7 +209,11 @@ condition term is fixed to postoperative.
 
 The `PLIC_*` columns are informational: the model internally uses the PCA
 projection of these ten values. They are comparable across rows only within
-the same feature set.
+the same feature set. For the `vta` feature set, an electrode far from the
+capsule or a low amplitude can leave every segment at 0 % (no fibre reaches
+200 V/m); the probability then comes from the model's amplitude term alone and
+carries no spatial information. Prefer `pam` or `efield` in that situation,
+which remain graded.
 
 Rows a feature set cannot evaluate are completed with NaN outputs and a
 stamped provenance rather than an error: the `distance` feature is defined
@@ -261,7 +267,9 @@ deleted at any time (it is rebuilt on demand).
   space; residual normalisation error propagates into the features.
 - **No external validation.** The model was developed and internally
   validated at a single centre (see the paper's Limitations).
-- **Runtime.** PAM rows take 10–20 min each on a typical workstation.
+- **Runtime.** On a typical workstation a `pam` row takes 10–15 min, a `vta`
+  or `efield` row about 1.5 min for the first row of a contact configuration
+  (one cached E-field solve) and seconds afterwards, a `distance` row seconds.
 
 ## Troubleshooting
 
@@ -330,10 +338,11 @@ CapsulePredictor/
     ├── capsulePredictor.m           # public entry point (GUI)
     ├── env/capsule_version.m        # version string
     ├── predict_capsule.m            # model apply layer (marginalised GLME + 95 % CI)
-    ├── extract_plic_activations.m   # OSS-DBS JSON -> diameter-weighted PAM features
+    ├── extract_plic_activations.m   # ten-file OSS-DBS run -> diameter-weighted PAM features
+    ├── extract_plic_activations_merged.m  # merged-pathway run -> per-segment features (default)
     ├── features/                    # compute_feature_{pam,vta,efield,distance}.m, prepare_patient_context.m
     ├── env/                         # pinned OSS-DBS environment, Lead-DBS compatibility check, provenance
-    ├── helpers/                     # run_capsule_pipeline.m, stimtable_*.m, OSS-DBS option builders
+    ├── helpers/                     # run_capsule_pipeline.m, stimtable_*.m, OSS-DBS option builders, PLIC merge helpers
     ├── gui/                         # uifigure StimTable interface
     └── stimfit/                     # StimFit-only helpers (not on the CapsulePredictor path)
 ```

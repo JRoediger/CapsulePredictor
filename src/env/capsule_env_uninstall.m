@@ -2,7 +2,7 @@ function capsule_env_uninstall(varargin)
 % CAPSULE_ENV_UNINSTALL  Remove what CapsulePredictor installed on this machine.
 %
 %   capsule_env_uninstall()                         remove the pinned OSS-DBS env + CapsulePredictor prefs (asks first)
-%   capsule_env_uninstall('What', 'all')            env + prefs + the PLIC_Sahin2026 copy inside Lead-DBS
+%   capsule_env_uninstall('What', 'all')            env + prefs + the PLIC_Sahin2026 copies (plain and merged) inside Lead-DBS
 %   capsule_env_uninstall('What', {'env'})          any subset of {'env','prefs','connectome'}
 %   capsule_env_uninstall(..., 'Neuron', true)      ALSO remove NEURON (Windows: <ea_prefsdir>/neuron and its
 %                                                   HKCU registry key). Off by default: Lead-DBS's own OSS-DBS
@@ -44,6 +44,10 @@ if any(strcmp(o.What, 'prefs')) && ispref('CapsulePredictor')
 end
 if any(strcmp(o.What, 'connectome')) && exist('ea_getearoot', 'file') == 2
     connDir = fullfile(ea_getearoot, 'connectomes', 'dMRI_MultiTract', 'PLIC_Sahin2026');
+    mergedDir = fullfile(ea_getearoot, 'connectomes', 'dMRI_MultiTract', 'PLIC_Sahin2026_merged_full_merged');
+    if isfolder(mergedDir)
+        items(end+1, :) = {'merged PLIC_Sahin2026 copy inside Lead-DBS (written by the first PAM run)', mergedDir, @() ea_delete(mergedDir)};
+    end
     if isfolder(connDir)
         items(end+1, :) = {'PLIC_Sahin2026 copy inside Lead-DBS', connDir, @() ea_delete(connDir)};
     end
