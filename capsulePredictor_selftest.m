@@ -276,7 +276,6 @@ if strcmp(level, 'full') && ~isempty(envPath)
     end
     if ~haveExpected
         cand.fingerprint = fp;
-        cand.subject = subject_id(patientDir);
         cand.created = char(datetime('now', 'Format', 'yyyy-MM-dd''T''HH:mm:ss'));
         cand.leaddbs_commit = ''; cand.env_version = '';
         try
@@ -330,19 +329,15 @@ end
 
 %% ======================================================================
 function fp = patient_fingerprint(patientDir)
-% subject folder name + SHA-256 of the reconstruction file: the expectations are only valid
-% for exactly this reconstruction.
+% SHA-256 of the reconstruction file: the expectations are only valid for exactly this
+% reconstruction. No subject identifier, so expectation files carry no subject code.
 recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
 recoFiles = recoFiles(~startsWith({recoFiles.name}, '.'));
 md = java.security.MessageDigest.getInstance('SHA-256');
 fid = fopen(fullfile(recoFiles(1).folder, recoFiles(1).name), 'r'); b = fread(fid, inf, 'uint8=>uint8'); fclose(fid);
 md.update(b);
 h = lower(reshape(dec2hex(typecast(md.digest(), 'uint8'), 2)', 1, []));
-fp = [subject_id(patientDir), '_', h(1:12)];
-end
-
-function id = subject_id(patientDir)
-[~, id] = fileparts(strip(patientDir, 'right', filesep));
+fp = ['reco_', h(1:12)];
 end
 
 function rows = default_rows(patientDir, featureSets, side)

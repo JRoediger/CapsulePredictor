@@ -1,6 +1,5 @@
 {
-  "fingerprint": "sub-<SUBJECT>_0a2a78a8dc95",
-  "subject": "sub-<SUBJECT>",
+  "fingerprint": "reco_0a2a78a8dc95",
   "created": "2026-10-28T17:16:55",
   "leaddbs_commit": "89ff5606c",
   "env_version": "0.2.0|ossdbs@ecd217b7|ngsolve@6.2.2601|numpy@2.4.6|neuron@8.2.7+",
