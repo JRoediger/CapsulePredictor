@@ -1,10 +1,16 @@
-function ctx = prepare_patient_context(patientDir, side, verbose, conductor)
+function ctx = prepare_patient_context(patientDir, side, verbose, conductor, light)
 % PREPARE_PATIENT_CONTEXT  Everything the feature engines need for one
 % patient hemisphere, computed once and reused across StimTable rows.
 %
 %   ctx = prepare_patient_context(patientDir, side)
 %   ctx = prepare_patient_context(patientDir, side, verbose)
 %   ctx = prepare_patient_context(patientDir, side, verbose, conductor)   'spm' (default) | 'homogeneous'
+%   ctx = prepare_patient_context(patientDir, side, verbose, conductor, true)   light context
+%
+% A light context serves the engines that run no OSS-DBS (fastfield, distance): reconstruction,
+% contact count and warped PLIC only -- no OSS-DBS options, no environment check or install, no
+% connectome install. ctx.light records it; run_capsule_pipeline builds a full context when a
+% simulation model follows on the same hemisphere.
 %
 % Inputs
 %   patientDir - Lead-DBS BIDS subject derivative folder (.../leaddbs/sub-XXX)
@@ -19,8 +25,9 @@ function ctx = prepare_patient_context(patientDir, side, verbose, conductor)
 %                  distance engine uses; pre-brainshift native space)
 %   .hasScrf       true if reco.scrf.coords_mm{sideIdx} has >= 1 contact
 %   .options       Lead-DBS options from build_options_for_pam(patientDir)
-%                  (training-time OSS-DBS settings, in-memory env hook)
-%   .numContacts   from options.elspec
+%                  (training-time OSS-DBS settings, in-memory env hook); empty struct when light
+%   .numContacts   from options.elspec (light: elspec of the hemisphere's electrode model)
+%   .light, .conductor
 %   .segs_native   {1 x 10} native-space PLIC segments in NATURAL order
 %                  (segs_native{1} = Seg_I ... {10} = Seg_X), [N x 4] x,y,z,fiberID
 %   .cacheDir      <patientDir>/stimulations/predictions/MotorContractions_Roediger2026/capsule_cache
@@ -57,18 +64,32 @@ ctx.reco = r.reco;
 ctx.hasScrf = isfield(ctx.reco, 'scrf') && isfield(ctx.reco.scrf, 'coords_mm') && ...
     numel(ctx.reco.scrf.coords_mm) >= ctx.sideIdx && ~isempty(ctx.reco.scrf.coords_mm{ctx.sideIdx});
 
-% Lead-DBS options (training-time OSS-DBS configuration; the environment
-% hook options.prefs.ext_oss_env is set inside build_options_for_pam).
 if nargin < 4 || isempty(conductor), conductor = 'spm'; end
-ctx.options     = build_options_for_pam(patientDir, 'Conductor', conductor);
-ctx.conductor   = conductor;
-% The bundled PLIC_Sahin2026 connectome must sit in <leaddbs>/connectomes for OSS-DBS to find it.
-% The GUI installs it on launch; headless callers (run_capsule_pipeline, self-test) get the same
-% idempotent no-op here. Found in the 0.2.0 upstream smoke test: a fresh Lead-DBS checkout without
-% the connectome yields "No fibers found" and no PAM result.
-ensure_connectome_installed();
-ctx.subjId      = ctx.options.subj.subjId;
-ctx.numContacts = ctx.options.elspec.numContacts;
+if nargin < 5 || isempty(light), light = false; end
+ctx.conductor = conductor;
+ctx.light     = logical(light);
+if ctx.light
+    % Contact count from the hemisphere's electrode model, as the GUI does for the StimTable.
+    elmodel = '';
+    if numel(ctx.reco.props) >= ctx.sideIdx, elmodel = ctx.reco.props(ctx.sideIdx).elmodel; end
+    if isempty(elmodel), elmodel = ea_get_first_notempty_elmodel(ctx.reco.props); end
+    o = ea_resolve_elspec(struct('elmodel', elmodel));
+    [~, folder]     = fileparts(strip(char(patientDir), 'right', filesep));
+    ctx.options     = struct();
+    ctx.subjId      = regexprep(folder, '^sub-', '');
+    ctx.numContacts = o.elspec.numContacts;
+else
+    % Lead-DBS options (training-time OSS-DBS configuration; the environment
+    % hook options.prefs.ext_oss_env is set inside build_options_for_pam).
+    ctx.options     = build_options_for_pam(patientDir, 'Conductor', conductor);
+    % The bundled PLIC_Sahin2026 connectome must sit in <leaddbs>/connectomes for OSS-DBS to find it.
+    % The GUI installs it on launch; headless callers (run_capsule_pipeline, self-test) get the same
+    % idempotent no-op here. Found in the 0.2.0 upstream smoke test: a fresh Lead-DBS checkout without
+    % the connectome yields "No fibers found" and no PAM result.
+    ensure_connectome_installed();
+    ctx.subjId      = ctx.options.subj.subjId;
+    ctx.numContacts = ctx.options.elspec.numContacts;
+end
 
 % Native-space PLIC segments, natural order.
 ctx.segs_native = warp_plic_segments_to_native(patientDir, side);

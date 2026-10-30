@@ -51,7 +51,7 @@ end
 assert(isfolder(patientDir), 'Patient folder not found: %s', patientDir);
 setpref(PREF_GROUP, PREF_NAME, patientDir);   % last-folder convenience only
 
-% Toolbox folders (src/stimfit is StimFit-only and deliberately not added).
+% Toolbox folders.
 here = fileparts(mfilename('fullpath'));
 addpath(here, fullfile(here, 'helpers'), fullfile(here, 'gui'), ...
     fullfile(here, 'features'), fullfile(here, 'env'));

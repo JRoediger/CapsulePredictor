@@ -217,25 +217,49 @@ The published models are those of Roediger et al. 2026 (release 0.2.0). The
 with one of these keys and gets a prediction in seconds, because the fields
 come from the library StimFit has already simulated. They need, per patient
 and hemisphere, the files StimFit's preprocessing writes
-(`generate_EF_in_native_ossdbs.m`, `warpmodeltonative.m`):
+(`generate_EF_in_native_ossdbs.m`, `warpmodeltonative.m`), in StimFit's
+current layout or its legacy one (the current one is searched first):
 
 ```
-<patient>/StimFit/native/grid_native_<left|right>.mat
-<patient>/StimFit/native/elmov_mA_Heterogeneous_ColeCole4/c0<k>_a50_efield_<left|right>.mat   (k = 1..K)
+<patient>/StimFit/cache/<model id>/native/grid_native_<left|right>.mat
+<patient>/StimFit/cache/<model id>/native/elmov_mA_Heterogeneous_ColeCole4/c0<k>_a50_efield_<left|right>.mat   (k = 1..K)
+<patient>/StimFit/native/...                                                                       (legacy, same names)
 ```
 
 CapsulePredictor does not build this library itself; without it a `*_postop`
 row fails with `fastfield_reference_fiber_max:noLibrary` naming the missing
 files. The first row of a hemisphere builds a per-fibre basis from the
-templates (about a minute, cached under `capsule_cache/fastfield_basis_*.mat`
-and invalidated when the library changes); every further row of that
-hemisphere takes seconds. Fastfield features are read from the StimFit grid
+templates (about half a minute, cached under `capsule_cache/fastfield_basis_*.mat`
+and invalidated when the library or the warped PLIC changes); every further
+row of that hemisphere takes seconds. Fastfield features are read from the StimFit grid
 (linear interpolation), which gives per-fibre peaks about 5 % below the
 lattice export the published models were trained on; the `*_postop` models
 were therefore trained on that representation (CapsPAM
 `scripts/main/export_models_stimfit_postop.m`) and must not be mixed with the
 lattice engines. Validation of the representation and of the superposition in
 `docs/VALIDATION.md`.
+
+### StimFit API
+
+StimFit uses one of the `*_postop` models as the side-effect constraint of its
+optimizer, through three functions in `src/` (CapsulePredictor's `src/` on the
+MATLAB path, Lead-DBS for the first PLIC warp of a patient):
+
+```matlab
+capsule_models()                                   % the models StimFit may use; logfield_postop is the default
+M = capsule_load('logfield_postop', patientDir, 'left', library, 'CacheFile', f);   % once per hemisphere
+p = capsule_prob(M, cdist);                        % cdist: K x n contact currents in mA (cathodic > 0)
+```
+
+`library` is `[]` (searched in the patient folder as above) or
+`struct('gridFile', ..., 'templateFiles', {...}, 'simAmp_mA', 5)`. `M` is
+plain data (about 40 MB), safe in a function handle and on parallel workers.
+`capsule_prob` takes the amplitude as the sum of the cathodic currents,
+superposes the per-contact fields, aggregates the model's feature and returns
+the marginal probability, in the same functions the GUI uses for a StimTable
+row: a row with the same contact weights gives the same number. One
+evaluation takes about 6 ms on test lead A, a monopolar review of 80 settings
+about 0.3 s (`docs/VALIDATION.md`).
 
 ## Output interpretation
 
@@ -384,13 +408,13 @@ CapsulePredictor/
     ├── capsulePredictor.m           # public entry point (GUI)
     ├── env/capsule_version.m        # version string
     ├── predict_capsule.m            # model apply layer (marginalised GLME + 95 % CI)
+    ├── capsule_models.m, capsule_load.m, capsule_prob.m   # StimFit API (side-effect constraint)
     ├── extract_plic_activations.m   # ten-file OSS-DBS run -> diameter-weighted PAM features
     ├── extract_plic_activations_merged.m  # merged-pathway run -> per-segment features (default)
-    ├── features/                    # compute_feature_{pam,vta,efield,distance,fastfield}.m, lattice + fastfield reference engines, aggregators, prepare_patient_context.m
+    ├── features/                    # compute_feature_{pam,vta,efield,distance,fastfield}.m, lattice + fastfield engines (fastfield_basis, fastfield_superpose), aggregators, prepare_patient_context.m
     ├── env/                         # pinned OSS-DBS environment, Lead-DBS compatibility check, provenance
     ├── helpers/                     # run_capsule_pipeline.m, stimtable_*.m, OSS-DBS option builders, PLIC merge helpers
-    ├── gui/                         # uifigure StimTable interface
-    └── stimfit/                     # StimFit-only helpers (not on the CapsulePredictor path)
+    └── gui/                         # uifigure StimTable interface
 ```
 
 ## Reporting issues

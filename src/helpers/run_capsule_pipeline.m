@@ -17,7 +17,8 @@ function [prob, ciLow, ciUp, feat, info] = run_capsule_pipeline(row, stimLabel, 
 %   stimLabel   per-row label; OSS-DBS output goes to
 %               <patient>/stimulations/native/<stimLabel>/
 %   patientDir  Lead-DBS BIDS subject derivative folder
-%   featureSet  'pam' | 'vta' | 'efield' | 'distance' (see stimtable_featuresets)
+%   featureSet  a registry key (stimtable_featuresets): 'pam', 'vta', 'efield',
+%               'distance', 'vta_postop', 'efield_postop', 'logfield_postop'
 %   model       [] to load reference_data/models/<featureSet>.mat (cached per
 %               session; its SHA-256 goes into the provenance), or a model
 %               struct already loaded by the caller
@@ -42,20 +43,10 @@ function [prob, ciLow, ciUp, feat, info] = run_capsule_pipeline(row, stimLabel, 
 % under <patient>/stimulations/predictions/MotorContractions_Roediger2026/
 % capsule_cache/, so rows differing only in amplitude share one
 % solve; the runtime hint applies to the first row of a configuration.
-%
-% Legacy call (CapsulePredictor 1.x / StimFit's estimateCapsuleProb_PAM.m):
-%   [prob, ciLow, ciUp, wPAM] = run_capsule_pipeline(row, stimLabel, ...
-%                                   patientDir, options, model, verbose)
-% is still accepted: a 4th argument that is an options struct (has .prefs)
-% selects the PAM feature set and is passed on as ctx.options.
+% Models that run no OSS-DBS (fastfield, distance) get a light context
+% (prepare_patient_context): no OSS-DBS options, environment or connectome.
+% StimFit does not call this function; it uses capsule_load / capsule_prob.
 
-% ---- legacy signature shim -------------------------------------------
-if isstruct(featureSet) && isfield(featureSet, 'prefs')
-    legacyOptions = featureSet;
-    if nargin >= 6, verbose = ctx; else, verbose = false; end
-    featureSet = 'pam';
-    ctx = struct('options', legacyOptions);
-end
 if nargin < 5, model = [];   end
 if nargin < 6, ctx = [];     end
 if nargin < 7 || isempty(verbose), verbose = false; end
@@ -91,8 +82,9 @@ if (istable(row) && any(strcmp(row.Properties.VariableNames, 'Conductor'))) || (
     end
 end
 if isempty(ctx) || ~isstruct(ctx) || ~isfield(ctx, 'side') || ~strcmp(ctx.side, side) ...
-        || ~isfield(ctx, 'conductor') || ~strcmp(ctx.conductor, conductor)
-    ctx = prepare_patient_context(patientDir, side, false, conductor);
+        || ~isfield(ctx, 'conductor') || ~strcmp(ctx.conductor, conductor) ...
+        || (fs.needsOSS && isfield(ctx, 'light') && ctx.light)
+    ctx = prepare_patient_context(patientDir, side, false, conductor, ~fs.needsOSS);
     ctx.side = side;
 end
 ctx.verbose = verbose;

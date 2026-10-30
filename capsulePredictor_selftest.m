@@ -12,6 +12,10 @@ function result = capsulePredictor_selftest(level, patientDir, varargin)
 %                   functions the GUI uses. If tests/selftest_expected/<fingerprint>.json exists for
 %                   this patient, outputs are compared with tolerances; otherwise invariants are checked
 %                   and a candidate expected file is written to tempdir for the maintainer to promote.
+%                7. superposition (fastfield models, patient with a StimFit library): the basis
+%                   against a direct solve of a fractionated configuration in the same representation.
+%                8. stimfit_api (same condition): capsule_load / capsule_prob against the GUI path,
+%                   bit for bit, and the cost of one evaluation and of a monopolar review.
 %   ... = capsulePredictor_selftest(..., 'FeatureSets', {'pam','distance'}, 'Keep', true, 'Throw', false, 'Side', 'left')
 %
 % result: struct with .ok, .level, .checks (table name/status/detail/seconds), .report (compat report),
@@ -260,6 +264,39 @@ if strcmp(level, 'full') && ~isempty(envPath)
             end
         catch ME
             C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+        end
+    end
+    % 8 StimFit API: capsule_load / capsule_prob against the GUI path (run_capsule_pipeline) for one
+    % fractionated setting whose weights are exact in both forms (2 mA, 25 % / 75 %), so the two
+    % must agree bit for bit; plus the cost of one evaluation and of a whole monopolar review.
+    if ~isempty(ffSets)
+        t = tic; name = 'stimfit_api';
+        key = ffSets{1}; if any(strcmp(ffSets, 'logfield_postop')), key = 'logfield_postop'; end
+        try
+            hemi = rows(1).hemisphere;
+            M = capsule_load(key, patientDir, hemi);
+            K = M.numContacts; cdist = zeros(K, 1); cdist(min(2, K)) = 0.5; cdist(min(3, K)) = 1.5;
+            pApi = capsule_prob(M, cdist);
+            frac = -100 * cdist' / 2;
+            vars = [{'Hemisphere', 'Amplitude_mA', 'PulseWidth_us', 'IPG'}, arrayfun(@(k) sprintf('c%d', k), 1:K, 'UniformOutput', false)];
+            guiRow = cell2table([{categorical(string(hemi), {'left', 'right'}), 2.0, 60, 100}, num2cell(frac)], 'VariableNames', vars);
+            [~, pGui] = evalc('run_capsule_pipeline(guiRow, [runLabel ''_api''], patientDir, key, [], [], false)');
+            nRep = 200; tt = tic; for i = 1:nRep, capsule_prob(M, cdist); end; msOne = 1000 * toc(tt) / nRep;
+            review = kron(eye(K), 0.5:0.5:5);                                % every contact alone at 0.5..5 mA
+            tt = tic; capsule_prob(M, review); msReview = 1000 * toc(tt);
+            detail = sprintf('%s: API %.6f, GUI %.6f; %.1f ms per evaluation, %d-setting review %.0f ms; basis %d of %d fibre nodes', ...
+                key, pApi, pGui, msOne, size(review, 2), msReview, M.basis.nNode, M.basis.nNodeAll);
+            if isequal(pApi, pGui)
+                C(end+1, :) = {name, 'pass', detail, toc(t)}; %#ok<AGROW>
+            else
+                C(end+1, :) = {name, 'fail', [detail, ' (API and GUI must agree exactly)'], toc(t)}; %#ok<AGROW>
+            end
+        catch ME
+            if strcmp(ME.identifier, 'capsule_load:noLibrary')
+                C(end+1, :) = {name, 'skip', ME.message, toc(t)}; %#ok<AGROW>
+            else
+                C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+            end
         end
     end
     % monotonicity across amplitudes within a feature set (warn only)

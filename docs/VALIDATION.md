@@ -250,5 +250,18 @@ paper export predates a re-reconstruction, were regenerated on its current recon
 the compact model files 1e-15; CI quantile t; golden rows in each file (unit tests
 `tests/test_predict_capsule.m`, `tests/test_features.m` incl. a synthetic-library superposition test).
 
+StimFit API (2026-10-30). `capsule_prob` and the GUI path (`run_capsule_pipeline`) share the basis, the
+superposition, the aggregation and `predict_capsule`; self-test check `stimfit_api` on lead A left:
+`logfield_postop` at 2 mA on contacts 2/3 (25 / 75 %), API 0.192439 = GUI 0.192439 bit for bit. The
+basis keeps the 177,315 of 502,640 PLIC fibre nodes inside the library's grid that are finite for at
+least one contact (dropping the others is exact; 69,724 of the kept nodes are finite for some contacts
+only, because each contact's template covers its own part of the grid, and enter a peak only when every
+active contact is finite there, as before); built in 25 s (one triangulation per finite mask). One
+evaluation 6.1 ms (superposition 5.7 ms, prediction 0.3 ms), a monopolar review of 8 contacts x 10
+amplitudes in one call 0.3 s; the frozen end-to-end rows of lead A are unchanged (|dp| 0.000). Unit tests
+`tests/test_capsule_api.m`: synthetic libraries with affine fields (interpolation exact), checked
+against a per-node evaluation, both layouts, cache invalidation by the library and by the fibre nodes,
+API = GUI, errors, plain-data `M`.
+
 ## Pending
 
