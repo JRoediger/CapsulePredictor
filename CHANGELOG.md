@@ -39,6 +39,9 @@ hosts every model option and StimFit selects a model by name
 - `run_capsule_pipeline` takes the conductor from the model's registry
   entry; the optional StimTable column `Conductor` still overrides it for
   the published SPM models (experimental runs).
+- Self-test expectation files are keyed by the reconstruction hash alone
+  (`tests/selftest_expected/reco_<sha256[1:12]>.json`) and no longer carry
+  a subject identifier in their name or content.
 
 ## [1.0.0] – 2026-12-08
 
