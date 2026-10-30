@@ -148,14 +148,18 @@ function p = local_gh(eta, v)
 % E_b[ logistic(eta + b) ], b ~ N(0, v), by 40-node Gauss-Hermite quadrature.
 % Node/weight construction and summation order are identical to CapsPAM's
 % predict_core/marginalise_eta and run_looAnalysis/local_gh, so the result
-% is bit-identical to the paper's pipeline.
+% is bit-identical to the paper's pipeline. The nodes are computed once per
+% session (StimFit calls this inside its constraint, thousands of times).
+persistent x w
 n = 40;
-i = 1:n-1;
-a = sqrt(i / 2);
-J = diag(a, 1) + diag(a, -1);
-[V, D] = eig(J);
-[x, s] = sort(diag(D));
-w = (V(1, s) .^ 2)' * sqrt(pi);
+if isempty(x)
+    i = 1:n-1;
+    a = sqrt(i / 2);
+    J = diag(a, 1) + diag(a, -1);
+    [V, D] = eig(J);
+    [x, s] = sort(diag(D));
+    w = (V(1, s) .^ 2)' * sqrt(pi);
+end
 sd = sqrt(max(v, 0));
 p = zeros(size(eta));
 for k = 1:n

@@ -32,8 +32,32 @@ hosts every model option and StimFit selects a model by name
   check (basis against a direct solve of a fractionated configuration in
   the same representation, peak ratio within 3 %, |dp| <= 0.02); unit tests
   for the log-field aggregation and a synthetic-library superposition test.
+- StimFit API (`capsule_models`, `capsule_load`, `capsule_prob`): StimFit's
+  side-effect constraint. `capsule_load` prepares one model and hemisphere
+  as plain data (model, warped PLIC, fastfield basis from the library given
+  by StimFit or found in the patient folder); `capsule_prob` returns the
+  marginal probability for contact currents, one setting or a matrix of
+  settings, in the GUI's own functions. Self-test check `stimfit_api` (API
+  and GUI agree bit for bit; time per evaluation); unit tests
+  `tests/test_capsule_api.m` on synthetic libraries.
+- Shared fastfield core (`fastfield_basis`, `fastfield_superpose`,
+  `aggregate_feature`): basis with the nodes outside the library dropped
+  (exact), one interpolant triangulation per finite mask, vectorised
+  superposition; the basis key also hashes the fibre nodes.
 
 ### Changed
+- `stimfit_library_paths` finds the library in StimFit's current layout
+  (`StimFit/cache/<model id>/native/`) before the legacy one, and takes the
+  contact count from the files when none is given.
+- Models without an OSS-DBS run (fastfield, distance) get a light patient
+  context: no OSS-DBS options, environment check or connectome install.
+- `predict_capsule` computes its Gauss-Hermite nodes once per session.
+
+### Removed
+- `src/stimfit/` (capsule surrogate, reduced and merged-full PAM option
+  builders, StimSets batch, `predict_capsule_reduced`, python helper) and the
+  legacy 1.x calling form of `run_capsule_pipeline`: StimFit uses the API
+  above instead.
 - `predict_capsule` accepts an intercept-only random-effects block (1x1
   `re_cov`, the postop-only models) besides the paper's 2x2 block.
 - `run_capsule_pipeline` takes the conductor from the model's registry

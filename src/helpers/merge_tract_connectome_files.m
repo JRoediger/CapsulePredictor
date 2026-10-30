@@ -35,9 +35,8 @@ function boundaries = merge_tract_connectome_files(segRomanList, side, outFile)
 
 % Idempotent: skip the merge entirely if outFile already exists (source
 % tract files are static, so a same-inputs merge is always deterministic)
-% -- avoids reloading/re-merging/re-saving on every call, which was
-% happening repeatedly per stimfit_main run (build_options_for_pam_reduced
-% plus stimfit_main's own tract-warp step both call this indirectly).
+% -- avoids reloading/re-merging/re-saving on every call (build_options_for_pam
+% reaches this for every PAM context).
 % boundaries is saved alongside fibers/idx specifically so it can be
 % returned here without recomputation.
 if isfile(outFile)
