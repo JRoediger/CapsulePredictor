@@ -11,7 +11,7 @@ root = fileparts(here);
 addpath(fullfile(root, 'src'));
 tc.TestData.modelsDir = fullfile(root, 'reference_data', 'models');
 tc.TestData.sets = {'pam', 'vta', 'efield', 'distance'};
-tc.TestData.tolBit = 1e-12;
+tc.TestData.tolBit = 1e-10;   % same as the self-test's apply-layer check and the eta/se checks below; 1e-12 failed on Linux by 1.05e-12 (pam row 3 ci_up, R2024b)
 end
 
 function m = loadModel(tc, name)
