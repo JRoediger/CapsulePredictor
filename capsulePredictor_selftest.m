@@ -230,7 +230,9 @@ if strcmp(level, 'full') && ~isempty(envPath)
             end
             cand.rows(r).tol = struct('prob', 0.15, 'feat_abs', default_feat_tol(cand.rows(r).featureset));
         end
-        cand.rows = rmfield(cand.rows, 'result');
+        if isfield(cand.rows, 'result')   % absent when every row failed: report the failures, don't crash here
+            cand.rows = rmfield(cand.rows, 'result');
+        end
         result.expected_candidate = fullfile(tempdir, [fp, '.json']);
         fid = fopen(result.expected_candidate, 'w'); fprintf(fid, '%s', jsonencode(cand, 'PrettyPrint', true)); fclose(fid);
         fprintf('Candidate expectation file written to %s (copy into tests/selftest_expected/ to freeze it).\n', result.expected_candidate);

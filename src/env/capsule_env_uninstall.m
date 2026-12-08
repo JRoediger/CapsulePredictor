@@ -2,7 +2,7 @@ function capsule_env_uninstall(varargin)
 % CAPSULE_ENV_UNINSTALL  Remove what CapsulePredictor installed on this machine.
 %
 %   capsule_env_uninstall()                         remove the pinned OSS-DBS env + CapsulePredictor prefs (asks first)
-%   capsule_env_uninstall('What', 'all')            env + prefs + the PLIC_Sahin2026 copies (plain and merged) inside Lead-DBS
+%   capsule_env_uninstall('What', 'all')            env + prefs + the PLIC_Sahin2026 copies (plain and merged) in Lead-DBS's connectome folder
 %   capsule_env_uninstall('What', {'env'})          any subset of {'env','prefs','connectome'}
 %   capsule_env_uninstall(..., 'Neuron', true)      ALSO remove NEURON (Windows: <ea_prefsdir>/neuron and its
 %                                                   HKCU registry key). Off by default: Lead-DBS's own OSS-DBS
@@ -42,14 +42,20 @@ end
 if any(strcmp(o.What, 'prefs')) && ispref('CapsulePredictor')
     items(end+1, :) = {'MATLAB preference group CapsulePredictor (last patient folder)', 'getpref(''CapsulePredictor'')', @() rmpref('CapsulePredictor')};
 end
-if any(strcmp(o.What, 'connectome')) && exist('ea_getearoot', 'file') == 2
-    connDir = fullfile(ea_getearoot, 'connectomes', 'dMRI_MultiTract', 'PLIC_Sahin2026');
-    mergedDir = fullfile(ea_getearoot, 'connectomes', 'dMRI_MultiTract', 'PLIC_Sahin2026_merged_full_merged');
+if any(strcmp(o.What, 'connectome')) && exist('ea_getearoot', 'file') == 2 && exist('ea_getconnectomebase', 'file') == 2
+    base = strip(ea_getconnectomebase('dmri_multitract'), 'right', filesep);   % Lead-DBS's connectome folder (prefs.lc.datadir if set)
+    legacy = fullfile(ea_getearoot, 'connectomes', 'dMRI_MultiTract');         % where releases up to 1.0.0 copied the plain tract
+    mergedDir = fullfile(base, 'PLIC_Sahin2026_merged_full_merged');
+    connDir = fullfile(base, 'PLIC_Sahin2026');
+    legacyDir = fullfile(legacy, 'PLIC_Sahin2026');
     if isfolder(mergedDir)
-        items(end+1, :) = {'merged PLIC_Sahin2026 copy inside Lead-DBS (written by the first PAM run)', mergedDir, @() ea_delete(mergedDir)};
+        items(end+1, :) = {'merged PLIC_Sahin2026 copy in Lead-DBS''s connectome folder (written by the first PAM run)', mergedDir, @() ea_delete(mergedDir)};
     end
     if isfolder(connDir)
-        items(end+1, :) = {'PLIC_Sahin2026 copy inside Lead-DBS', connDir, @() ea_delete(connDir)};
+        items(end+1, :) = {'PLIC_Sahin2026 copy in Lead-DBS''s connectome folder', connDir, @() ea_delete(connDir)};
+    end
+    if isfolder(legacyDir) && ~strcmp(legacyDir, connDir)
+        items(end+1, :) = {'PLIC_Sahin2026 copy inside the Lead-DBS folder (installed there by CapsulePredictor up to 1.0.0)', legacyDir, @() ea_delete(legacyDir)};
     end
 end
 if o.Neuron
