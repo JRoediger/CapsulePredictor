@@ -2,8 +2,9 @@ function targetDir = ensure_connectome_installed()
 % ENSURE_CONNECTOME_INSTALLED  Copy bundled PLIC_Sahin2026 into Lead-DBS.
 %
 % On first launch the bundled `connectome/PLIC_Sahin2026/` folder is copied
-% to `<leaddbs>/connectomes/dMRI_MultiTract/PLIC_Sahin2026/` so OSS-DBS can
-% find it. On subsequent launches the function is a fast no-op (it just
+% to `<connectome folder>/dMRI_MultiTract/PLIC_Sahin2026/` so OSS-DBS can
+% find it. The connectome folder is Lead-DBS's (`ea_getconnectomebase`):
+% `prefs.lc.datadir` when set, otherwise `<leaddbs>/connectomes/`. On subsequent launches the function is a fast no-op (it just
 % confirms the destination already exists).
 %
 % Returns the target install path (absolute).
@@ -18,7 +19,7 @@ if isempty(leaddbsRoot) || ~isfolder(leaddbsRoot)
          'is installed and on the MATLAB path before calling capsulePredictor.']);
 end
 
-targetParent = fullfile(leaddbsRoot, 'connectomes', 'dMRI_MultiTract');
+targetParent = strip(ea_getconnectomebase('dmri_multitract'), 'right', filesep);   % where OSS-DBS reads Multi-Tract connectomes
 targetDir    = fullfile(targetParent, 'PLIC_Sahin2026');
 
 % Already installed? Cheap sanity-check by counting segment files.
@@ -56,7 +57,7 @@ fprintf('CapsulePredictor: installing PLIC_Sahin2026 connectome to %s ...\n', ta
 [ok, msg] = copyfile(bundled, targetDir, 'f');
 if ~ok
     error('CapsulePredictor:copyFailed', ...
-        'Could not copy connectome to %s: %s\nIs the Lead-DBS folder writable?', ...
+        'Could not copy connectome to %s: %s\nIs the Lead-DBS connectome folder writable?', ...
         targetDir, msg);
 end
 fprintf('CapsulePredictor: connectome installed.\n');

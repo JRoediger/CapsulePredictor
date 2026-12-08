@@ -42,7 +42,7 @@ KNOWN_GOOD = { ...
 % forwardTransform stub (distance, E-field and VTA feature engines).
 DIRECT = {'ea_prefs', 'ea_getptopts', 'ea_genvat_butenko', 'ea_resolve_elspec', ...
           'ea_get_first_notempty_elmodel', 'ea_initializeS', 'ea_updatePAM_parameter', ...
-          'ea_prepare_ossdbs', 'ea_getearoot', 'ea_space', 'ea_get_affine', 'ea_map_coords'};
+          'ea_prepare_ossdbs', 'ea_getearoot', 'ea_getconnectomebase', 'ea_space', 'ea_get_affine', 'ea_map_coords'};
 INDIRECT = {'ea_ext_env', 'ea_conda', 'ea_conda_env', 'ea_ossdbs_elmodel', 'ea_save_ossdbs_settings', ...
             'ea_load_reconstruction', 'ea_get_oss_reco', 'ea_segment_MRI', 'ea_prepare_fibers', ...
             'ea_get_oss_outputPaths', 'ea_ants_apply_transforms', ...
@@ -101,10 +101,10 @@ if license('test', 'Statistics_Toolbox') && exist('norminv', 'file')
 else
     add('statistics_toolbox', 'fail', 'Statistics and Machine Learning Toolbox missing (predict_capsule uses norminv)');
 end
-if exist('spm', 'file')
-    add('spm', 'pass', fileparts(which('spm')));
+if exist('spm_vol', 'file') == 2   % a function, not exist('spm','file'): that is also true for any folder named spm (Lead-DBS has one)
+    add('spm', 'pass', fileparts(which('spm_vol')));
 else
-    add('spm', 'fail', 'SPM12 not on the path (Lead-DBS needs it for the tissue segmentation)');
+    add('spm', 'fail', 'SPM12 not on the path (spm_vol not found; Lead-DBS needs SPM12 for the tissue segmentation)');
 end
 [gitStatus, ~] = system('git --version');
 if gitStatus
@@ -177,7 +177,11 @@ if ~isempty(elmodel)
 end
 
 %% Connectome --------------------------------------------------------------
-connDir = fullfile(root, 'connectomes', 'dMRI_MultiTract', 'PLIC_Sahin2026');
+connBase = fullfile(root, 'connectomes', 'dMRI_MultiTract');
+if exist('ea_getconnectomebase', 'file') == 2
+    connBase = strip(ea_getconnectomebase('dmri_multitract'), 'right', filesep);   % prefs.lc.datadir if set: where OSS-DBS reads tracts
+end
+connDir = fullfile(connBase, 'PLIC_Sahin2026');
 nSeg = numel(dir(fullfile(connDir, 'Seg_*.mat')));
 if nSeg >= 20
     add('connectome', 'pass', connDir);

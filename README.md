@@ -84,8 +84,9 @@ after every completed row.
    ```
    `ensure_capsule_ossdbs_env` is also called automatically on the first run, so step 2 can be skipped;
    running it explicitly shows the progress of the download.
-3. On first launch the bundled `PLIC_Sahin2026` tract is copied into
-   `<leaddbs>/connectomes/dMRI_MultiTract/`; the first PAM run writes the merged
+3. On first launch the bundled `PLIC_Sahin2026` tract is copied into Lead-DBS's
+   connectome folder, `<connectomes>/dMRI_MultiTract/` (`<leaddbs>/connectomes/` by default, or the
+   folder set as `prefs.lc.datadir` in the Lead-DBS preferences); the first PAM run writes the merged
    one-file-per-hemisphere copy `PLIC_Sahin2026_merged_full_merged/` next to it.
 
 What gets installed where:
@@ -130,7 +131,7 @@ include these when reporting an issue.
 
 ```matlab
 capsule_env_uninstall                        % removes the pinned environment and the CapsulePredictor MATLAB preference
-capsule_env_uninstall('What', 'all')         % also removes the PLIC_Sahin2026 copies (plain and merged) inside Lead-DBS
+capsule_env_uninstall('What', 'all')         % also removes the PLIC_Sahin2026 copies (plain and merged) in Lead-DBS's connectome folder
 capsule_env_uninstall('DryRun', true)        % lists what would be removed
 ```
 
@@ -370,7 +371,7 @@ the software release (see [CITATION.cff](CITATION.cff)):
 > stimulation.* npj Digital Medicine (2026).
 > https://doi.org/10.1038/s41746-026-03640-z
 
-> Roediger J. CapsulePredictor v1.0.0 (2026). Zenodo.
+> Roediger J. CapsulePredictor v1.0.1 (2026). Zenodo.
 > https://doi.org/10.5281/zenodo.20025107
 
 The simulation engine and the host platform carry their own citations:
@@ -401,7 +402,7 @@ CapsulePredictor/
 │   ├── models/                      # compact models: pam, vta, efield, distance (published) + *_postop (StimFit-facing), SHA256SUMS
 │   └── FirminLilacHistogram.mat     # axon-diameter histogram (Firmin et al. 2014)
 ├── connectome/
-│   └── PLIC_Sahin2026/              # 20 segment .mat files (~10 MB), auto-copied into Lead-DBS
+│   └── PLIC_Sahin2026/              # 20 segment .mat files (~10 MB), auto-copied into Lead-DBS's connectome folder
 ├── docs/
 │   └── VALIDATION.md                # release validation on test leads, recorded commits
 ├── tests/                           # unit tests and self-test expected outputs
