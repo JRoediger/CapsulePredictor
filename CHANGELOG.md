@@ -4,6 +4,21 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] – 2026-12-08
+
+Publication release accompanying Roediger et al., npj Digital Medicine
+(2026), https://doi.org/10.1038/s41746-026-03640-z. Models, feature engines and predictions are
+identical to 0.2.0; the 0.2.0 release validation (`docs/VALIDATION.md`)
+applies unchanged.
+
+### Changed
+- Self-test expectation files are keyed by the reconstruction hash alone
+  (`tests/selftest_expected/reco_<sha256[1:12]>.json`) and no longer carry
+  a subject identifier in their name or content; the pseudonymous subject
+  code has also been removed from the repository history.
+- Citation metadata: article DOI, publication status, author order as in
+  the published article.
+
 ## [0.2.0] – 2026-10-29
 
 Resubmission version (0.1 was the pre-publication beta); 1.0.0 follows at

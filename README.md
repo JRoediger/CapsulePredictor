@@ -20,7 +20,7 @@ it computes one feature, passes the ten features through the published PCA
 loadings and generalized linear mixed-effects model (GLME), and returns the
 marginalised motor contraction probability with a 95 % confidence interval.
 
-Version 0.2.0 implements all four feature sets of the paper's ablation
+Since version 0.2.0, CapsulePredictor implements all four feature sets of the paper's ablation
 analysis so that they can be selected, compared and evaluated in other
 centres:
 
@@ -293,13 +293,14 @@ deleted at any time (it is rebuilt on demand).
 If you use CapsulePredictor in published work, please cite the paper and
 the software release (see [CITATION.cff](CITATION.cff)):
 
-> Roediger J, Butenko K, Krämer AP, Sahin IA, Behnke J, Oxenford S,
+> Roediger J, Butenko K, Krämer AP, Sahin IA, Behnke JK, Oxenford S,
 > Schikora J, Perales M, Tuncer MS, Picht T, Al-Fatly B, Schneider GH,
 > Dembek TA, Kühn AA. *Biophysical modeling of corticospinal tract
 > activation predicts motor contractions in subthalamic deep brain
-> stimulation.* npj Digital Medicine (2026, in press).
+> stimulation.* npj Digital Medicine (2026).
+> https://doi.org/10.1038/s41746-026-03640-z
 
-> Roediger J. CapsulePredictor v0.2.0 (2026). Zenodo.
+> Roediger J. CapsulePredictor v1.0.0 (2026). Zenodo.
 > https://doi.org/10.5281/zenodo.20025107
 
 The simulation engine and the host platform carry their own citations:

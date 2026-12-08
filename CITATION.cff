@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite the accompanying paper (preferred-citation below) and this software release."
 title: "CapsulePredictor: A Lead-DBS add-on for predicting stimulation-induced motor contractions"
 type: software
-version: "0.2.0"
-date-released: "2026-10-29"
+version: "1.0.0"
+date-released: "2026-12-08"
 license: "PolyForm-Noncommercial-1.0.0"
 repository-code: "https://github.com/JRoediger/CapsulePredictor"
 doi: "10.5281/zenodo.20025107"
@@ -33,6 +33,7 @@ preferred-citation:
   journal: "npj Digital Medicine"
   year: 2026
   status: "in-press"
+  doi: "10.1038/s41746-026-03640-z"
   authors:
     - family-names: Roediger
       given-names: Jan
@@ -56,10 +57,10 @@ preferred-citation:
       given-names: Thomas
     - family-names: Al-Fatly
       given-names: Bassam
-    - family-names: Dembek
-      given-names: Till A.
     - family-names: Schneider
       given-names: Gerd-Helge
+    - family-names: Dembek
+      given-names: Till A.
     - family-names: Kühn
       given-names: Andrea A.
 references:
