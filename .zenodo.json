@@ -1,6 +1,6 @@
 {
   "title": "CapsulePredictor: A Lead-DBS add-on for predicting stimulation-induced motor contractions",
-  "description": "MATLAB add-on for Lead-DBS accompanying Roediger et al., npj Digital Medicine (2026), https://doi.org/10.1038/s41746-026-03640-z. Applies the trained prediction models to a patient's Lead-DBS electrode reconstruction: for each of ten segments of the posterior limb of the internal capsule it computes one feature (OSS-DBS pathway activation modelling, VTA at 200 V/m, mean per-fibre peak electric field, or contact-to-segment distance), passes the ten features through the published PCA loadings and generalized linear mixed-effects model, and returns the marginalised probability of a stimulation-induced motor contraction with a 95 % confidence interval. Version 0.2.0 adds the four selectable feature sets of the paper's ablation analysis, marginalised predictions, per-row provenance, a pinned OSS-DBS environment and an install self-test. Bundles the normative PLIC_Sahin2026 tract. Contains no patient data. The analysis code that produced the models is released separately as CapsPAM (DOI 10.5281/zenodo.20038255). Version 1.0.0 is the publication release: models, feature engines and predictions are identical to 0.2.0, and the self-test expectation files no longer carry a subject identifier. Research use only; not a medical device.",
+  "description": "MATLAB add-on for Lead-DBS accompanying Roediger et al., npj Digital Medicine (2026), https://doi.org/10.1038/s41746-026-03640-z. Applies the trained prediction models to a patient's Lead-DBS electrode reconstruction: for each of ten segments of the posterior limb of the internal capsule it computes one feature (OSS-DBS pathway activation modelling, VTA at 200 V/m, mean per-fibre peak electric field, or contact-to-segment distance), passes the ten features through the published PCA loadings and generalized linear mixed-effects model, and returns the marginalised probability of a stimulation-induced motor contraction with a 95 % confidence interval. Version 0.2.0 adds the four selectable feature sets of the paper's ablation analysis, marginalised predictions, per-row provenance, a pinned OSS-DBS environment and an install self-test. Bundles the normative PLIC_Sahin2026 tract. Contains no patient data. The analysis code that produced the models is released separately as CapsPAM (DOI 10.5281/zenodo.20038255). Version 1.0.0 is the publication release: models, feature engines and predictions are identical to 0.2.0, and the self-test expectation files no longer carry a subject identifier. Version 1.0.1 fixes three installation and self-test defects (connectome folder, SPM12 check, full self-test report); predictions are unchanged. Research use only; not a medical device.",
   "creators": [
     {"name": "Roediger, Jan", "affiliation": "Charité – Universitätsmedizin Berlin", "orcid": "0000-0003-2814-3532"}
   ],
@@ -22,7 +22,7 @@
   ],
   "license": "PolyForm-Noncommercial-1.0.0",
   "upload_type": "software",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publication_date": "2026-12-08",
   "related_identifiers": [
     {

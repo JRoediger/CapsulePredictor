@@ -4,6 +4,30 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] – 2026-12-08
+
+Bug-fix release. Models, feature engines and predictions are unchanged
+from 1.0.0.
+
+### Fixed
+- The PLIC_Sahin2026 tract is installed into, checked in and uninstalled
+  from Lead-DBS's connectome folder (`ea_getconnectomebase`: the
+  `prefs.lc.datadir` preference when set), the folder OSS-DBS reads tracts
+  from. Up to 1.0.0 these used `<leaddbs>/connectomes` regardless, so on
+  installations with a separate connectome folder the self-test warned
+  `0/20 segment files` on every run, the uninstaller missed the merged copy,
+  and `build_options_for_pam(..., 'Merged', false)` could not find the
+  tract. A copy left inside the Lead-DBS folder by earlier versions is not
+  touched; `capsule_env_uninstall('What', 'all')` offers it for removal.
+- The Lead-DBS compatibility check reported SPM12 as present whenever any
+  folder named `spm` was on the path (Lead-DBS contains one); it now
+  requires `spm_vol`.
+- `capsulePredictor_selftest('full', ...)` crashed with "A field named
+  'result' doesn't exist" when every end-to-end row failed, hiding the
+  reasons; it now reports them.
+- `tests/test_predict_capsule.m`: golden-row tolerance 1e-10, as the
+  self-test (1e-12 failed on Linux by floating-point rounding).
+
 ## [1.0.0] – 2026-12-08
 
 Publication release accompanying Roediger et al., npj Digital Medicine
