@@ -4,7 +4,7 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] – branch `homogeneous` (towards 1.0.0)
+## [Unreleased] – branch `homogeneous` (towards 1.1.0)
 
 Integration with StimFit v2: one E-field library per patient, CapsulePredictor
 hosts every model option and StimFit selects a model by name
