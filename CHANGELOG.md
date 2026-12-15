@@ -79,6 +79,14 @@ Installation self-test without patient data.
   contact count from the files when none is given.
 - Models without an OSS-DBS run (fastfield, distance) get a light patient
   context: no OSS-DBS options, environment check or connectome install.
+- The `*_postop` models are retrained on features read from the patients'
+  StimFit E-field libraries (model version 0.4-dev, CapsPAM `a89c833`). The
+  first version was trained on the paper's field exports, which differ from
+  the libraries the models read at run time (|dp| up to 0.67 on the training
+  cohort, `docs/VALIDATION.md`). Leave-one-patient-out COD / AUC: VTA
+  32.7 % / 0.956, E-field 34.1 % / 0.971, log E-field 31.0 % / 0.972.
+- StimFit's default side-effect model (`capsule_models`) is `efield_postop`,
+  the highest COD after the retraining (was `logfield_postop`).
 - Fibre basis cache format v3 (template maxima and side stamps recorded):
   existing `fastfield_basis_*.mat` files are rebuilt once, about half a minute
   per hemisphere; the features are unchanged.

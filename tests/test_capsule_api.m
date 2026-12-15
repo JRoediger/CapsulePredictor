@@ -44,7 +44,7 @@ end
 function testModelsList(tc)
 T = capsule_models();
 tc.verifyEqual(sort({T.key}), sort({'vta_postop', 'efield_postop', 'logfield_postop'}));
-tc.verifyEqual({T([T.default]).key}, {'logfield_postop'});
+tc.verifyEqual({T([T.default]).key}, {'efield_postop'});
 end
 
 function testProbMatchesDirectEvaluation(tc)

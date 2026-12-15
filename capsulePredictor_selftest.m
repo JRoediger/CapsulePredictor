@@ -351,7 +351,7 @@ if strcmp(level, 'full') && ~isempty(envPath)
         % must agree bit for bit; plus the cost of one evaluation and of a whole monopolar review.
         if ~isempty(ffSets) && ~stopped
             t = tic; name = 'stimfit_api';
-            key = ffSets{1}; if any(strcmp(ffSets, 'logfield_postop')), key = 'logfield_postop'; end
+            key = ffSets{1}; if any(strcmp(ffSets, 'efield_postop')), key = 'efield_postop'; end   % StimFit's default
             try
                 hemi = hemiFF;
                 M = capsule_load(key, patientDir, hemi);

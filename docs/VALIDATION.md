@@ -243,12 +243,38 @@ per-fibre peaks superposed from three 1 mA monopolar solves vs the direct solve,
 1 - 7 mA. Acceptance adopted for the self-test `superposition` check: peak ratio within 0.97 - 1.03,
 |dp| <= 0.02 (`logfield_postop` at 1, 3, 5 mA).
 
-The `*_postop` models (CapsPAM `scripts/main/export_models_stimfit_postop.m`, leave-one-patient-out
-on the 22 postop hemispheres with fastfield features; the SPM fields of one patient, whose
-paper export predates a re-reconstruction, were regenerated on its current reconstruction): COD / AUC with (1|hemID): VTA 31.0 % / 0.954, E-field 28.0 % / 0.969, log E-field
-33.5 % / 0.974; lattice counterparts on the same rows 29.9 / 31.9 / 33.5 %. In-sample reproduction of
-the compact model files 1e-15; CI quantile t; golden rows in each file (unit tests
+The `*_postop` models, first version (0.3-dev, 2026-10-30; CapsPAM `scripts/main/export_models_stimfit_postop.m`,
+leave-one-patient-out on the 22 postop hemispheres): trained on the paper's per-contact SPM exports moved onto
+the StimFit grid (the fields of one patient, whose paper export predates a re-reconstruction, regenerated on its
+current reconstruction): COD / AUC with (1|hemID): VTA 31.0 % / 0.954, E-field 28.0 % / 0.969, log E-field
+33.5 % / 0.974; lattice counterparts on the same rows 29.9 / 31.9 / 33.5 %. Superseded on 2026-12-15 (below).
+In-sample reproduction of the compact model files 1e-15; CI quantile t; golden rows in each file (unit tests
 `tests/test_predict_capsule.m`, `tests/test_features.m` incl. a synthetic-library superposition test).
+
+### Postop models: validation on the training cohort and retraining (2026-12-15)
+
+Question: do the shipped `*_postop` models, fed by CapsulePredictor's postop path (StimFit library -> fibre
+basis -> aggregation -> prediction), reproduce their training features? Checked on all 22 postop hemispheres
+(176 trajectories), each with a StimFit library (StimFit model `stimfit_v2_20250425_172321`); every library
+passed `fastfield_library_check` (template maxima <= 0.15 mm from their contacts).
+
+- Where the training fields came from the same kind of solve (the regenerated patient, 16 trajectories), the
+  path reproduced them to 1e-5 V/m and the probabilities to |dp| <= 4e-9: the code path is exact.
+- For the other 160 trajectories the training fields were the paper's exports, not the libraries: median
+  peak ratio 0.986 (range 0.73-1.52); median |dp| 0.018-0.023 per model, maximum 0.40 / 0.41 / 0.67
+  (VTA / E-field / log E-field); 115-133 of 176 trajectories beyond 0.01. Causes: in three hemispheres the
+  exports were made with the electrode elsewhere than in the current reconstruction (1.4-2.5 mm; in one
+  patient at the uncorrected native contact positions), and next to the lead the exports' coarser lattice
+  reads lower per-fibre peaks.
+
+Retrained (CapsPAM `a89c833`, model version 0.4-dev) on features read from the libraries themselves
+(`supp_vta_fibermax_sflib_spm_postop.mat`), same rows (2,333 observations, 11 patients). Leave-one-patient-out
+with (1|hemID), COD / AUC / Brier: VTA 32.7 % / 0.956 / 0.077, E-field 34.1 % / 0.971 / 0.067, log E-field
+31.0 % / 0.972 / 0.067; the October variant, rerun with the same code, reproduces its stored metrics exactly.
+As for the published models, COD is computed on thresholds after a linear calibration fitted on the training
+patients of each fold; AUC and Brier use the row probabilities. After the retraining, CapsulePredictor's
+postop path reproduces the training features of all 176 trajectories exactly (peak ratio 1.0000, |dp| 0).
+StimFit's default side-effect model is `efield_postop` since then (highest COD).
 
 StimFit API (2026-10-30). `capsule_prob` and the GUI path (`run_capsule_pipeline`) share the basis, the
 superposition, the aggregation and `predict_capsule`; self-test check `stimfit_api` on lead A left:

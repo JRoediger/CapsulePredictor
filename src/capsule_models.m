@@ -10,7 +10,9 @@ function T = capsule_models()
 % superposed from the patient's StimFit E-field library, so they need no simulation of their own.
 % The published models of release 0.2.0 are not offered: they were trained on a different field
 % representation (docs/VALIDATION.md) and need an OSS-DBS solve per setting.
-DEFAULT = 'logfield_postop';
+% Default efield_postop since the retraining on library features (model version 0.4-dev,
+% 2026-12-15): highest leave-one-patient-out COD of the three (34.1 %); logfield_postop until then.
+DEFAULT = 'efield_postop';
 R = stimtable_featuresets();
 R = R(strcmp({R.representation}, 'fastfield'));
 T = struct('key', {R.key}, 'family', {R.family}, 'label', {R.label}, 'unit', {R.unit}, ...

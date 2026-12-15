@@ -285,8 +285,8 @@ optimizer, through three functions in `src/` (CapsulePredictor's `src/` on the
 MATLAB path, Lead-DBS for the first PLIC warp of a patient):
 
 ```matlab
-capsule_models()                                   % the models StimFit may use; logfield_postop is the default
-M = capsule_load('logfield_postop', patientDir, 'left', library, 'CacheFile', f);   % once per hemisphere
+capsule_models()                                   % the models StimFit may use; efield_postop is the default
+M = capsule_load('efield_postop', patientDir, 'left', library, 'CacheFile', f);     % once per hemisphere
 p = capsule_prob(M, cdist);                        % cdist: K x n contact currents in mA (cathodic > 0)
 ```
 
