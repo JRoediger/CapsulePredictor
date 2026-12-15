@@ -11,13 +11,19 @@ follow [Semantic Versioning](https://semver.org/).
   Lead-DBS subject from Lead-DBS's own MNI template on the user's machine (`capsule_phantom_subject`;
   deformed native space incl. non-linear deformation in the target region, matching ANTs transforms,
   bilateral B33005 placed in native space) and runs distance, E-field and VTA at 1-5 mA and PAM at
-  4 mA end to end (~8 min). Results are graded against
-  `tests/selftest_expected/phantom_v1.json`: |dp| <= 0.01 perfect, <= 0.05 imperfect fit (warning),
-  otherwise fail.
+  4 mA end to end (~10 min). Results are graded against
+  `tests/selftest_expected/phantom_v1.json` on the larger of the probability and CI-bound
+  deviations: <= 0.01 perfect, <= 0.05 imperfect fit (warning), otherwise fail.
 - The GUI offers this self-test once per setup (CapsulePredictor version, Lead-DBS commit, OSS-DBS
   environment), runs it in a background MATLAB process while the GUI stays usable, shows progress with
   an estimate of the time left, and keeps a self-test badge (passed / imperfect fit / failed / not run)
   in the status bar.
+
+### Removed
+- The reference-patient expectations (`tests/selftest_expected/reco_0a2a78a8dc95.json`) and the
+  code that looked them up by reconstruction hash: the phantom now provides the end-to-end
+  reference on every machine. `capsulePredictor_selftest('full', patientDir)` still runs on any
+  subject folder and checks invariants.
 
 ### Fixed
 - The merged PLIC connectome file is written under a temporary name and renamed, so a second MATLAB

@@ -14,5 +14,5 @@ addpath(fullfile(here, 'src', 'helpers'));
 addpath(fullfile(here, 'src', 'gui'));
 addpath(fullfile(here, 'src', 'selftest'));     % phantom self-test, background runner, GUI badge state
 addpath(fullfile(here, 'reference_data'));
-fprintf('CapsulePredictor %s: paths added. Run capsulePredictor_selftest(''full'') once to verify the installation (~8 min, no patient data).\n', capsule_version());
+fprintf('CapsulePredictor %s: paths added. Run capsulePredictor_selftest(''full'') once to verify the installation (~10 min, no patient data).\n', capsule_version());
 end

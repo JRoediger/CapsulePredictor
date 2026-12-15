@@ -7,8 +7,9 @@ function plan = capsule_selftest_plan()
 %   plan.phantomVersion   bump whenever capsule_phantom_subject or the rows change; the expectations
 %                         file is tests/selftest_expected/phantom_v<N>.json
 %   plan.rows             struct array (featureset, hemisphere, amplitude, contact, ipg, pulsewidth)
-%   plan.tol              probability thresholds: |dp| <= prob_pass  -> pass
-%                                                  |dp| <= prob_fail  -> imperfect fit (warn)
+%   plan.tol              thresholds on max(|dp|, |dCI bounds|) (capsule_selftest_deviation):
+%                                                  <= prob_pass  -> pass
+%                                                  <= prob_fail  -> imperfect fit (warn)
 %                                                  otherwise          -> fail
 %                         feat_abs per feature set: feature deviation beyond it fails the row
 %   plan.seconds          expected step durations for the progress estimate

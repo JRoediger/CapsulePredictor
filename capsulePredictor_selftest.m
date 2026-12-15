@@ -6,20 +6,21 @@ function result = capsulePredictor_selftest(level, patientDir, varargin)
 %       1. Lead-DBS compatibility (static), 2. pinned environment present and at the pins,
 %       3. feature aggregation against stored golden vectors (synthetic OSS-DBS JSONs written to tempdir),
 %       4. apply layer against the golden rows embedded in each model file (bit-level, 1e-10).
-%   capsulePredictor_selftest('full')            ~8 min, no patient data (the default end-to-end test):
+%   capsulePredictor_selftest('full')            ~10 min, no patient data (the default end-to-end test):
 %       quick + a synthetic phantom subject generated from Lead-DBS's own MNI template
 %       (capsule_phantom_subject, deformed so the native-space warp is exercised) +
 %                5. dynamic ext_oss_env hook (ea_prepare_ossdbs returns our env),
 %                6. end-to-end rows (capsule_selftest_plan: distance / E-field / VTA at 1-5 mA, PAM at
 %                   4 mA) through the same functions the GUI uses, compared with
 %                   tests/selftest_expected/phantom_v<N>.json:
-%                   |dp| <= 0.01 perfect, <= 0.05 imperfect fit (warning), otherwise fail.
+%                   largest deviation of probability and CI bounds <= 0.01 perfect, <= 0.05 imperfect
+%                   fit (warning), otherwise fail.
 %       The result is recorded (capsule_selftest_state) and shown as the self-test badge in the GUI,
 %       which runs this level in a background MATLAB (capsule_selftest_background).
 %   capsulePredictor_selftest('full', patientDir)   ~30 min, a real Lead-DBS BIDS subject folder:
-%       quick + 5 + 6 with every feature set at 1 and 3 mA. If tests/selftest_expected/<fingerprint>.json
-%       exists for this reconstruction, outputs are compared with its tolerances; otherwise invariants are
-%       checked and a candidate expected file is written to tempdir for the maintainer to promote.
+%       quick + 5 + 6 with every feature set at 1 and 3 mA, checking structural invariants only
+%       (finite features, probability inside its CI, rising with amplitude); reference values come
+%       from the phantom level.
 %   ... = capsulePredictor_selftest(..., 'FeatureSets', {'pam','distance'}, 'Keep', true, 'Throw', false, 'Side', 'left')
 %   ... = capsulePredictor_selftest('full', '', 'StatusFile', f, 'StopFile', g, 'Record', false)
 %         StatusFile: progress record for capsule_selftest_progress (rewritten after every step);
@@ -29,7 +30,7 @@ function result = capsulePredictor_selftest(level, patientDir, varargin)
 % result: struct with .ok, .verdict ('passed' | 'imperfect' | 'failed' | 'cancelled' | 'unreferenced': phantom ran
 %         cleanly but phantom_v<N>.json is missing, nothing to compare with), .summary, .level,
 %         .checks (table name/status/detail/seconds), .report (compat report),
-%         .expected_candidate (path, full level without stored expectations only)
+%         .expected_candidate (path, phantom level without stored expectations only)
 %
 % Guarantees: the quick level writes only to tempdir. The phantom level writes the phantom to
 % <tempdir>/CapsulePredictor_selftest_phantom (deleted afterwards unless 'Keep'). The patient level
@@ -233,18 +234,10 @@ if strcmp(level, 'full') && ~isempty(envPath)
                 fprintf('No stored expectations %s: invariants only; a candidate file will be written.\n', plan.expectedFile);
             end
         else
-            fp = patient_fingerprint(patientDir);
-            expFile = fullfile(expectedDir, [fp, '.json']);
-            haveExpected = isfile(expFile);
-            if haveExpected
-                E = jsondecode(fileread(expFile));
-                rows = E.rows;
-                rows = rows(ismember({rows.featureset}, o.FeatureSets));   % 'FeatureSets' also narrows stored rows
-                fprintf('Stored expectations found for %s (%s): %d of %d rows selected.\n', fp, E.created, numel(rows), numel(E.rows));
-            else
-                rows = default_rows(patientDir, o.FeatureSets, o.Side);
-                fprintf('No stored expectations for %s: invariants only; a candidate file will be written.\n', fp);
-            end
+            % patient level: no reference values (the phantom provides those), invariants only
+            haveExpected = false;
+            rows = default_rows(patientDir, o.FeatureSets, o.Side);
+            fprintf('Patient level: invariants only (reference values come from the phantom level).\n');
             S = status_add_rows(S, rows(:)', plan);
         end
         runLabel = sprintf('CapsulePredictor_selftest_%s', char(datetime('now', 'Format', 'yyyyMMddHHmmss')));
@@ -277,10 +270,11 @@ if strcmp(level, 'full') && ~isempty(envPath)
                 assert(all(isfinite(feat)) && numel(feat) == 10, 'feature vector not finite 1x10');
                 assert(prob >= 0 && prob <= 1 && lo <= prob && prob <= up, 'probability / CI out of order');
                 if haveExpected
-                    dp = abs(prob - row.expected.prob);
-                    df = max(abs(feat(:) - row.expected.feat(:)));
-                    [st, lbl] = capsule_selftest_classify(dp, df, row.tol);
-                    C(end+1, :) = {name, st, sprintf('%s: p=%.3f vs %.3f (|dp|=%.3f), max|dfeat|=%.3g', lbl, prob, row.expected.prob, dp, df), toc(t)}; %#ok<AGROW>
+                    % graded on the larger of the probability and CI-bound deviations
+                    [dev, dp, dci, df] = capsule_selftest_deviation(outRows(r).result, row.expected);
+                    [st, lbl] = capsule_selftest_classify(dev, df, row.tol);
+                    C(end+1, :) = {name, st, sprintf('%s: p=%.3f vs %.3f (|dp|=%.3f, CI |d|=%.3f), max|dfeat|=%.3g', ...
+                        lbl, prob, row.expected.prob, dp, dci, df), toc(t)}; %#ok<AGROW>
                 else
                     C(end+1, :) = {name, 'pass', sprintf('p=%.3f [%.3f, %.3f], invariants only', prob, lo, up), toc(t)}; %#ok<AGROW>
                 end
@@ -301,7 +295,7 @@ if strcmp(level, 'full') && ~isempty(envPath)
                 end
             end
         end
-        if ~haveExpected && ~stopped
+        if phantom && ~haveExpected && ~stopped
             cand.fingerprint = fp;
             cand.created = char(datetime('now', 'Format', 'yyyy-MM-dd''T''HH:mm:ss'));
             cand.leaddbs_commit = ''; cand.env_version = '';
@@ -310,22 +304,16 @@ if strcmp(level, 'full') && ~isempty(envPath)
                 cand.leaddbs_commit = pinfo.LeadDBSCommit; cand.env_version = pinfo.EnvVersion;
             catch
             end
-            if phantom
-                cand.phantom_version  = plan.phantomVersion;
-                cand.phantom_contacts = contacts;
-            end
+            cand.phantom_version  = plan.phantomVersion;
+            cand.phantom_contacts = contacts;
             cand.rows = outRows;
             for r = 1:numel(cand.rows)
                 if isfield(cand.rows(r), 'result') && ~isempty(cand.rows(r).result)
                     cand.rows(r).expected = cand.rows(r).result;
                 end
                 fsr = cand.rows(r).featureset;
-                if phantom
-                    cand.rows(r).tol = struct('prob_pass', plan.tol.prob_pass, 'prob_fail', plan.tol.prob_fail, ...
-                                              'feat_abs', plan.tol.feat_abs.(fsr));
-                else
-                    cand.rows(r).tol = struct('prob', 0.15, 'feat_abs', default_feat_tol(fsr));
-                end
+                cand.rows(r).tol = struct('prob_pass', plan.tol.prob_pass, 'prob_fail', plan.tol.prob_fail, ...
+                                          'feat_abs', plan.tol.feat_abs.(fsr));
             end
             if isfield(cand.rows, 'result')   % absent when every row failed: report the failures, don't crash here
                 cand.rows = rmfield(cand.rows, 'result');
@@ -375,7 +363,9 @@ else
     verdict = 'passed';
 end
 kind = iif(phantom, sprintf('Phantom (v%d)', plan.phantomVersion), iif(strcmp(level, 'full'), 'Patient', 'Quick'));
-if exist('haveExpected', 'var') && haveExpected
+if strcmp(level, 'quick')
+    summary = sprintf('%s self-test %s: %d checks in %.1f min.', kind, upper(verdict), height(T), toc(tAll) / 60);
+elseif exist('haveExpected', 'var') && haveExpected
     summary = sprintf('%s self-test %s: %d checks, %d end-to-end rows (%d perfect, %d imperfect fit, %d failed) in %.1f min.', ...
         kind, upper(verdict), height(T), sum(isE2E), sum(isE2E & strcmp(T.status, 'pass')), ...
         sum(isE2E & strcmp(T.status, 'warn')), sum(isE2E & strcmp(T.status, 'fail')), toc(tAll) / 60);
@@ -495,18 +485,6 @@ function out = iif(cond, a, b)
 if cond, out = a; else, out = b; end
 end
 
-function fp = patient_fingerprint(patientDir)
-% SHA-256 of the reconstruction file: the expectations are only valid for exactly this
-% reconstruction. No subject identifier, so expectation files carry no subject code.
-recoFiles = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
-recoFiles = recoFiles(~startsWith({recoFiles.name}, '.'));
-md = java.security.MessageDigest.getInstance('SHA-256');
-fid = fopen(fullfile(recoFiles(1).folder, recoFiles(1).name), 'r'); b = fread(fid, inf, 'uint8=>uint8'); fclose(fid);
-md.update(b);
-h = lower(reshape(dec2hex(typecast(md.digest(), 'uint8'), 2)', 1, []));
-fp = ['reco_', h(1:12)];
-end
-
 function rows = default_rows(patientDir, featureSets, side)
 % Two amplitudes on contact 2 of the first hemisphere with a reconstruction (or 'Side'); one row per feature
 % set and amplitude. Fast feature sets first so a failure surfaces early. 1.0 mA is included because
@@ -528,20 +506,6 @@ for fs = featureSets
     for amp = [1.0 3.0]
         rows(end+1) = struct('featureset', fs{1}, 'hemisphere', hemi, 'amplitude', amp, 'contact', 2, 'ipg', 100, 'pulsewidth', 60); %#ok<AGROW>
     end
-end
-end
-
-function tol = default_feat_tol(featureset)
-switch featureset
-    % Tolerances from the 0.2.0 release validation (docs/VALIDATION.md): the
-    % simulation-based engines reproduce the paper's predictions and contact
-    % ranking, not the feature values to the point, because OSS-DBS meshing,
-    % lattice and axon seeding differ between builds. |dprob| <= 0.15 is the
-    % primary criterion; the feature tolerances bound the observed deviations.
-    case 'pam',      tol = 20.0;    % percent activation points (observed max 14.6)
-    case 'vta',      tol = 35.0;    % percent of fibres (observed max 32 at 3 mA)
-    case 'efield',   tol = 250.0;   % V/m (observed max 221 at 3 mA, fibres at the contact)
-    case 'distance', tol = 1e-6;    % mm, pure geometry (observed 0)
 end
 end
 

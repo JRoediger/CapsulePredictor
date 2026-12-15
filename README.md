@@ -51,7 +51,7 @@ capsulePredictor_selftest('quick')
 capsulePredictor
 ```
 
-The first time the GUI opens on a new setup it offers the installation self-test (about 8 minutes, a
+The first time the GUI opens on a new setup it offers the installation self-test (about 10 minutes, a
 synthetic patient, no patient data) and runs it in a background MATLAB while you work; the badge at the
 bottom right shows its progress and then whether the installation reproduces the reference results.
 
@@ -85,7 +85,7 @@ after every completed row.
    setupPath
    ensure_capsule_ossdbs_env      % one-time: builds the pinned OSS-DBS environment (idempotent, resumable)
    capsulePredictor_selftest      % seconds: verifies Lead-DBS, the environment and the model
-   capsulePredictor_selftest('full')   % ~8 min: end-to-end on a synthetic patient (also offered by the GUI)
+   capsulePredictor_selftest('full')   % ~10 min: end-to-end on a synthetic patient (also offered by the GUI)
    ```
    `ensure_capsule_ossdbs_env` is also called automatically on the first run, so step 2 can be skipped;
    running it explicitly shows the progress of the download.
@@ -115,7 +115,7 @@ commit's declared `ngsolve==6.2.2307` returns spatially constant fields with num
 
 ```matlab
 capsulePredictor_selftest                  % quick: seconds, no patient data
-capsulePredictor_selftest('full')          % ~8 min, no patient data: every feature set end-to-end on a synthetic patient
+capsulePredictor_selftest('full')          % ~10 min, no patient data: every feature set end-to-end on a synthetic patient
 capsulePredictor_selftest('full', patientDir)   % ~25 min, every feature set end-to-end on one of your patients
 capsulePredictor_selftest('full', patientDir, 'Side', 'left')   % pin the hemisphere (default: first with a reconstruction)
 ```
@@ -126,10 +126,11 @@ tissue masks in a deliberately distorted "native" space (tilt, stretch, offset a
 deformations, also right at the target), the matching normalisation transforms, and two Medtronic
 B33005 electrodes placed directly in that native space at the STN.
 No patient data is involved and nothing extra is downloaded. It then runs distance, E-field and VTA at
-1-5 mA and PAM at 4 mA through exactly the code the GUI uses and compares the probabilities with
-reference values from the release workstation (`tests/selftest_expected/phantom_v<N>.json`):
+1-5 mA and PAM at 4 mA through exactly the code the GUI uses and compares the probabilities and their
+confidence intervals with reference values from the release workstation
+(`tests/selftest_expected/phantom_v<N>.json`):
 
-| Difference from the reference probability | Result |
+| Largest difference from the reference (probability or either CI bound) | Result |
 |---|---|
 | at most 0.01 | perfect |
 | at most 0.05 | imperfect fit (warning: the installation works but does not reproduce the reference exactly) |
@@ -146,9 +147,8 @@ The quick level checks the Lead-DBS entry points CapsulePredictor calls, the `ex
 the environment against its pins, the per-segment feature aggregation against a stored golden vector and
 the prediction layer against golden rows embedded in each model file. The full level additionally
 verifies that Lead-DBS actually routes OSS-DBS to the pinned environment and runs two amplitudes per
-feature set on the given patient. If the patient is one of the reference reconstructions listed in
-`tests/selftest_expected/`, outputs are compared with tolerances; otherwise structural invariants are
-checked. The full level writes into `<patient>/stimulations/native/CapsulePredictor_selftest_*` and
+feature set on the given patient and checks structural invariants (finite features, probability
+inside its interval, probability rising with amplitude); reference values come from the phantom. The full level writes into `<patient>/stimulations/native/CapsulePredictor_selftest_*` and
 removes those folders afterwards; it never touches `StimTable.mat`.
 
 Every StimTable row records its provenance (`ToolboxVersion`, `ModelHash`, `EnvVersion`,

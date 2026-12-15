@@ -15,7 +15,7 @@ function capsule_stimtable_gui(StimTable, tableFile, patientDir, numContacts, el
 % row's own feature set and saves the table after each row.
 %
 % Self-test: the first time the GUI opens for a setup (CapsulePredictor version, Lead-DBS commit,
-% OSS-DBS environment) that has not been self-tested, it offers once to run the ~8-minute phantom
+% OSS-DBS environment) that has not been self-tested, it offers once to run the ~10-minute phantom
 % self-test in a background MATLAB (capsule_selftest_background). The badge shows its progress and
 % then the result: passed / imperfect fit / failed / not run.
 

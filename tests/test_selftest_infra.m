@@ -33,7 +33,7 @@ tc.verifyEqual([plan.tol.prob_pass, plan.tol.prob_fail], [0.01 0.05]);
 end
 
 function testPlanExpectedDuration(tc)
-% The GUI promises "about 8 minutes": keep the plan's own estimate in that range.
+% The GUI promises "about 10 minutes": keep the plan's own estimate in that range.
 plan = capsule_selftest_plan();
 s = plan.seconds.startup + plan.seconds.checks + plan.seconds.phantom;
 seen = {};
@@ -59,11 +59,20 @@ tc.verifyEqual(capsule_selftest_classify(NaN, 0, tol), 'fail');
 tc.verifyEqual(lbl, 'imperfect fit');
 end
 
-function testClassifyTwoLevelReferencePatient(tc)
-% reco_<sha>.json files from 1.0.x carry tol.prob only: pass or fail, no warning band.
-tol = struct('prob', 0.15, 'feat_abs', 1e-6);
-tc.verifyEqual(capsule_selftest_classify(0.14, 0, tol), 'pass');
-tc.verifyEqual(capsule_selftest_classify(0.16, 0, tol), 'fail');
+function testDeviationIncludesCI(tc)
+% A changed confidence interval is graded like a changed probability.
+e = struct('prob', 0.50, 'ci_low', 0.40, 'ci_up', 0.60, 'feat', zeros(1, 10));
+r = e;
+[dev, dp, dci, df] = capsule_selftest_deviation(r, e);
+tc.verifyEqual([dev dp dci df], [0 0 0 0]);
+r.ci_up = 0.63;                                   % probability unchanged, upper bound off by 0.03
+[dev, dp, dci] = capsule_selftest_deviation(r, e);
+tc.verifyEqual(dp, 0); tc.verifyEqual(dci, 0.03, 'AbsTol', 1e-12); tc.verifyEqual(dev, 0.03, 'AbsTol', 1e-12);
+tol = struct('prob_pass', 0.01, 'prob_fail', 0.05, 'feat_abs', 20);
+tc.verifyEqual(capsule_selftest_classify(dev, 0, tol), 'warn');
+r.ci_low = NaN;                                   % a missing bound fails the row
+tc.verifyTrue(isnan(capsule_selftest_deviation(r, e)));
+tc.verifyEqual(capsule_selftest_classify(capsule_selftest_deviation(r, e), 0, tol), 'fail');
 end
 
 %% progress -------------------------------------------------------------------------------------
