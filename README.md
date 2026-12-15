@@ -255,9 +255,19 @@ current layout or its legacy one (the current one is searched first):
 <patient>/StimFit/native/...                                                                       (legacy, same names)
 ```
 
-CapsulePredictor does not build this library itself; without it a `*_postop`
-row fails with `fastfield_reference_fiber_max:noLibrary` naming the missing
-files. The first row of a hemisphere builds a per-fibre basis from the
+CapsulePredictor does not build this library itself. The GUI lists the
+`*_postop` models only when at least one hemisphere has a usable library
+(complete, held by one StimFit model, StimFit's side stamps naming this patient
+and side; `stimfit_library_status`), together with a note that they run a
+different processing pipeline; a `*_postop` row for a hemisphere without one is
+refused before the run, with the reason. Outside the GUI such a row fails with
+`fastfield_reference_fiber_max:noLibrary` naming the missing files. When the
+basis is built, every template's field maximum must lie within 0.5 mm of its
+own contact of the current reconstruction (`fastfield_library_check`): a
+library computed before the electrode was re-localised is refused
+(`fastfield_reference_fiber_max:libraryMismatch`); file dates cannot tell,
+since Lead-DBS re-saves reconstructions without moving the electrode.
+The first row of a hemisphere builds a per-fibre basis from the
 templates (about half a minute, cached under `capsule_cache/fastfield_basis_*.mat`
 and invalidated when the library or the warped PLIC changes); every further
 row of that hemisphere takes seconds. Fastfield features are read from the StimFit grid

@@ -18,6 +18,11 @@ function B = fastfield_basis(L, segs, varargin)
 %         idx        [maxNodes x 1000] int32 row indices into the node rows per fibre, padded with
 %                    nNode + 1; fibre column (s - 1) * 100 + f (segment s, fibre f)
 %         nNodeAll, nNode   fibre nodes in total / kept
+%         templateMax [K x 3] centroid of each template's 100 strongest grid points (native mm): where
+%                    the field of contact k peaks, checked against the reconstruction by
+%                    fastfield_library_check
+%         sideStamps [K+1 x 1] struct (subject, side) of StimFit's side stamps, grid then templates;
+%                    empty fields where a file carries none
 %         file, cached, runtime_s
 %
 % Sampling (unchanged since the training features, CapsPAM route2_features.m): each template eg_4D
@@ -66,10 +71,16 @@ P = vertcat(P{:}); col = vertcat(col{:}); nAll = size(P, 1);
 inBox = find(all(P >= min(Gn, [], 1) & P <= max(Gn, [], 1), 2));
 E = nan(numel(inBox), 3, K, 'single');
 F = []; validPrev = [];
+stamps = repmat(struct('subject', '', 'side', ''), K + 1, 1);
+stamps(1) = local_stamp(L.gridFile);
+templateMax = nan(K, 3);
 for k = 1:K
     t = load(L.templateFiles{k}, 'eg_4D'); tpl = reshape(double(t.eg_4D), [], 3) / L.simAmp_mA;   % V/m at 1 mA
+    stamps(k + 1) = local_stamp(L.templateFiles{k});
     valid = all(isfinite(tpl), 2);
     assert(nnz(valid) >= 8, 'fastfield_basis:emptyTemplate', 'Template %s has (almost) no finite values.', L.templateFiles{k});
+    mag = sqrt(sum(tpl .^ 2, 2)); mag(~valid) = -inf;
+    [~, top] = maxk(mag, min(100, nnz(valid))); templateMax(k, :) = mean(Gn(top, :), 1);
     for d = 1:3
         if isempty(F) || ~isequal(valid, validPrev)
             F = scatteredInterpolant(Gn(valid, :), tpl(valid, d), 'linear', 'none'); validPrev = valid;
@@ -93,8 +104,18 @@ idx(sub2ind([maxN 1000], pos, c)) = int32(1:nNode)';
 S = struct('key', key, 'K', K, 'created', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')), ...
     'units', 'V/m at 1 mA per contact (cathodic, case return)', 'segment_order', 'natural', ...
     'Ex', reshape(E(:, 1, :), nNode, K), 'Ey', reshape(E(:, 2, :), nNode, K), 'Ez', reshape(E(:, 3, :), nNode, K), ...
-    'finite', fin, 'idx', idx, 'nNodeAll', nAll, 'nNode', nNode);
+    'finite', fin, 'idx', idx, 'nNodeAll', nAll, 'nNode', nNode, 'templateMax', templateMax);
+S.sideStamps = stamps;
 if all(fin(:)), S.finite = false(0, K); end
+end
+
+
+function st = local_stamp(file)
+% StimFit's side stamp of one library file (sf.io.sideStamp), or empty fields when it carries none.
+st = struct('subject', '', 'side', '');
+if isempty(whos('-file', file, 'sideStamp')), return, end
+s = load(file, 'sideStamp');
+st.subject = char(string(s.sideStamp.subject)); st.side = char(string(s.sideStamp.side));
 end
 
 
@@ -102,7 +123,9 @@ function B = local_in_memory(S)
 fin = logical(S.finite); rows = zeros(0, 1); nf = zeros(0, S.K);
 if ~isempty(fin), rows = find(~all(fin, 2)); nf = double(~fin(rows, :)); end
 B = struct('key', S.key, 'K', S.K, 'Ex', double(S.Ex), 'Ey', double(S.Ey), 'Ez', double(S.Ez), ...
-    'partialRows', rows, 'partialNotFinite', nf, 'idx', S.idx, 'nNodeAll', S.nNodeAll, 'nNode', S.nNode);
+    'partialRows', rows, 'partialNotFinite', nf, 'idx', S.idx, 'nNodeAll', S.nNodeAll, 'nNode', S.nNode, ...
+    'templateMax', S.templateMax);
+B.sideStamps = S.sideStamps;
 end
 
 
@@ -110,7 +133,7 @@ function key = local_key(L, segs, K)
 % Format version, simAmp, contact count, library files (name, bytes, modification time) and the
 % fibre nodes themselves (a redone normalisation changes them without changing their count).
 md = java.security.MessageDigest.getInstance('MD5');
-parts = {'fastfield-basis-v2', sprintf('%g', L.simAmp_mA), sprintf('%d', K)};
+parts = {'fastfield-basis-v3', sprintf('%g', L.simAmp_mA), sprintf('%d', K)};   % v3: templateMax, sideStamps
 files = [{L.gridFile}, L.templateFiles];
 for i = 1:numel(files)
     d = dir(files{i});

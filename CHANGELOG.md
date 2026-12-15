@@ -43,6 +43,17 @@ Installation self-test without patient data.
   settings, in the GUI's own functions. Self-test check `stimfit_api` (API
   and GUI agree bit for bit; time per evaluation); unit tests
   `tests/test_capsule_api.m` on synthetic libraries.
+- The GUI offers the `*_postop` models only when the patient has a usable
+  StimFit E-field library for at least one hemisphere (`stimfit_library_status`:
+  complete set, one StimFit model, StimFit's side stamps naming this patient
+  and side), with a note that they run a different processing pipeline;
+  `*_postop` rows for a hemisphere without one are refused before the run.
+- Library check when the fibre basis is built (`fastfield_library_check`): a
+  library whose side stamps name another patient or side, or whose template
+  field maxima lie more than 0.5 mm from the contacts of the current
+  reconstruction (computed before the electrode was re-localised), raises
+  `fastfield_reference_fiber_max:libraryMismatch`. Valid libraries measure
+  0.01-0.15 mm.
 - Shared fastfield core (`fastfield_basis`, `fastfield_superpose`,
   `aggregate_feature`): basis with the nodes outside the library dropped
   (exact), one interpolant triangulation per finite mask, vectorised
@@ -68,6 +79,9 @@ Installation self-test without patient data.
   contact count from the files when none is given.
 - Models without an OSS-DBS run (fastfield, distance) get a light patient
   context: no OSS-DBS options, environment check or connectome install.
+- Fibre basis cache format v3 (template maxima and side stamps recorded):
+  existing `fastfield_basis_*.mat` files are rebuilt once, about half a minute
+  per hemisphere; the features are unchanged.
 - `predict_capsule` computes its Gauss-Hermite nodes once per session, and
   accepts an intercept-only random-effects block (1x1 `re_cov`, the
   postop-only models) besides the paper's 2x2 block.

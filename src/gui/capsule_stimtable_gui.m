@@ -4,7 +4,8 @@ function capsule_stimtable_gui(StimTable, tableFile, patientDir, numContacts, el
 % Layout
 %   row 1  toolbar: Add Row / Delete Row / Run / Save, feature-set dropdown
 %          with a runtime hint, Verbose checkbox
-%   row 2  scope notice (postoperative reconstructions only, research use)
+%   row 2  scope notice (postoperative reconstructions only, research use); with a StimFit
+%          E-field library, a second line on the *_postop models' separate pipeline
 %   row 3  editable uitable (schema 2.0, see stimtable_create)
 %   row 4  status line | self-test badge (click: details, run or stop the installation self-test)
 %
@@ -14,6 +15,11 @@ function capsule_stimtable_gui(StimTable, tableFile, patientDir, numContacts, el
 % comparison. Run processes every row whose PredictedProb is NaN with the
 % row's own feature set and saves the table after each row.
 %
+% StimFit-facing models (*_postop): offered only when the patient has a usable StimFit
+% E-field library for at least one side (stimfit_library_status); a note then says that
+% they run a different processing pipeline. Before a run, every *_postop row is checked
+% against its hemisphere's library; rows without one are refused with the reason.
+%
 % Self-test: the first time the GUI opens for a setup (CapsulePredictor version, Lead-DBS commit,
 % OSS-DBS environment) that has not been self-tested, it offers once to run the ~10-minute phantom
 % self-test in a background MATLAB (capsule_selftest_background). The badge shows its progress and
@@ -21,6 +27,10 @@ function capsule_stimtable_gui(StimTable, tableFile, patientDir, numContacts, el
 
 [~, subjId] = fileparts(patientDir);
 FS   = stimtable_featuresets();
+lib  = local_library_status(patientDir, numContacts);    % StimFit library -> *_postop models offered or not
+if ~lib.any
+    FS = FS(~strcmp({FS.representation}, 'fastfield'));
+end
 [~, cols] = stimtable_create(numContacts);
 
 fig = uifigure('Name', sprintf('CapsulePredictor %s - %s [%s]', ...
@@ -29,8 +39,9 @@ fig = uifigure('Name', sprintf('CapsulePredictor %s - %s [%s]', ...
 fig.UserData.tableFile   = tableFile;
 fig.UserData.patientDir  = patientDir;
 fig.UserData.numContacts = numContacts;
+fig.UserData.library     = lib;
 
-g = uigridlayout(fig, [4 1], 'RowHeight', {40, 24, '1x', 60});
+g = uigridlayout(fig, [4 1], 'RowHeight', {40, iif(lib.any, 44, 24), '1x', 60});
 
 % --- row 1: toolbar ---------------------------------------------------
 tools = uigridlayout(g, [1 8], ...
@@ -46,16 +57,20 @@ uilabel(tools, 'Text', 'Model:', 'HorizontalAlignment', 'right');
 fsDrop = uidropdown(tools, 'Items', {FS.label}, 'ItemsData', {FS.key}, ...
     'Value', 'pam', 'ValueChangedFcn', @(~,~)updateHint(), ...
     'Tooltip', ['Model (registry key) for rows added with Add Row. Each row''s ' ...
-                'FeatureSet cell can be changed in the table. The *_postop models need the patient''s StimFit E-field library.']);
+                'FeatureSet cell can be changed in the table. ' lib.text]);
 hintLbl = uilabel(tools, 'Text', '', 'FontAngle', 'italic', ...
     'FontColor', [0.35 0.35 0.35]);
 verboseChk = uicheckbox(tools, 'Text', 'Verbose output', 'Value', false, ...
     'Tooltip', 'Show the full OSS-DBS / Lead-DBS console log during Run.');
 
 % --- row 2: scope notice -----------------------------------------------
-notice = uilabel(g, 'Text', ['Postoperative Lead-DBS reconstructions only: ' ...
+noticeText = ['Postoperative Lead-DBS reconstructions only: ' ...
     'intraoperative test electrodes are not supported in this release.   ' ...
-    'Research use only, not a medical device (DISCLAIMER.md).'], ...
+    'Research use only, not a medical device (DISCLAIMER.md).'];
+if lib.any
+    noticeText = sprintf('%s\n%s', noticeText, lib.text);
+end
+notice = uilabel(g, 'Text', noticeText, 'WordWrap', 'on', ...
     'FontColor', [0.55 0.25 0.0], 'HorizontalAlignment', 'left');
 notice.Layout.Row = 2;
 
@@ -94,6 +109,11 @@ initSelftest();
     function updateHint()
         fs = stimtable_featuresets(fsDrop.Value);
         hintLbl.Text = ['Runtime: ', fs.runtimeHint];
+        hintLbl.Tooltip = '';
+        if strcmp(fs.representation, 'fastfield')
+            hintLbl.Text = sprintf('%s  |  StimFit E-field library: %s', hintLbl.Text, strjoin(lib.sides, ', '));
+            hintLbl.Tooltip = lib.text;
+        end
     end
 
     function onAddRow()
@@ -188,6 +208,23 @@ initSelftest();
             end
         else
             toRun = 1:nTotal;
+        end
+
+        % *_postop rows need a usable StimFit E-field library for their hemisphere
+        libErr = {};
+        for r = toRun(:)'
+            fsr = stimtable_featuresets(char(T.FeatureSet(r)));
+            side = char(T.Hemisphere(r));
+            if strcmp(fsr.representation, 'fastfield') && ~fig.UserData.library.(side).available
+                libErr{end + 1} = sprintf('Row %d (%s, %s side): %s.', r, fsr.key, side, ...
+                    fig.UserData.library.(side).reason); %#ok<AGROW>
+            end
+        end
+        if ~isempty(libErr)
+            uialert(fig, sprintf(['These rows use a StimFit-facing model, but StimFit''s E-field library ' ...
+                'cannot be used for their hemisphere:\n\n%s\n\nRun StimFit''s e-field generation for this ' ...
+                'patient, or choose another model.'], strjoin(libErr, newline)), 'StimFit library missing');
+            return
         end
 
         setBusy(true);
@@ -425,6 +462,20 @@ function mask = editableMask(T, cols)
 % PulseWidth_us (model trained at 60 us only), outputs and provenance.
 names = T.Properties.VariableNames;
 mask  = ismember(names, cols.input) & ~strcmp(names, 'PulseWidth_us');
+end
+
+
+function lib = local_library_status(patientDir, numContacts)
+% stimfit_library_status, but never in the way of opening the GUI: an unexpected error only means
+% the *_postop models are not offered (the reason is kept for the row check and the tooltip).
+try
+    lib = stimfit_library_status(patientDir, numContacts);
+catch ME
+    e = struct('available', false, 'reason', ['the StimFit library check failed: ' ME.message], ...
+        'layout', 'none', 'modelId', '', 'dir', '', 'date', '', 'stamped', false);
+    lib = struct('right', e, 'left', e, 'sides', {{}}, 'any', false, ...
+        'text', ['StimFit library check failed (' ME.message '): the *_postop models are not offered.']);
+end
 end
 
 

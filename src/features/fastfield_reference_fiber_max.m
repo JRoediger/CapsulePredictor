@@ -31,7 +31,10 @@ function [fiber_max, info] = fastfield_reference_fiber_max(row, patientDir, ctx)
 %
 % The library is NOT built here. Missing files raise fastfield_reference_fiber_max:noLibrary
 % with the list of absent files; run StimFit's preprocessing for the patient first, or use a
-% lattice model.
+% lattice model. A library whose side stamps name another patient or side, or whose template
+% maxima are more than 0.5 mm from the contacts of the current reconstruction (computed before the
+% electrode was re-localised), raises fastfield_reference_fiber_max:libraryMismatch
+% (fastfield_library_check; info.libraryCheck holds the distances).
 REF_MA = 1.0;
 if istable(row), row = table2struct(row); end
 t0 = tic;
@@ -46,9 +49,14 @@ if ~L.complete
         ctx.side, patientDir, strjoin(L.missing, ', '));
 end
 B = fastfield_basis(L, ctx.segs_native, 'CacheDir', ctx.cacheDir, 'Tag', ctx.sideTag);
+chk = fastfield_library_check(B, ctx, patientDir);
+if ~chk.ok
+    error('fastfield_reference_fiber_max:libraryMismatch', '%s', chk.message);
+end
 K = ctx.numContacts; w = zeros(1, K);
 for k = 1:K, w(k) = -double(row.(sprintf('c%d', k))) / 100; end       % cathodic -> positive weight
 fiber_max = fastfield_superpose(B, w);
 info = struct('basisFile', B.file, 'cached', B.cached, 'library', L, 'reference_mA', REF_MA, ...
-    'segment_order', 'natural', 'representation', 'fastfield', 'weights', w, 'runtime_s', toc(t0), 'label', '');
+    'segment_order', 'natural', 'representation', 'fastfield', 'weights', w, 'runtime_s', toc(t0), 'label', '', ...
+    'libraryCheck', chk);
 end
