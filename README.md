@@ -51,6 +51,10 @@ capsulePredictor_selftest('quick')
 capsulePredictor
 ```
 
+The first time the GUI opens on a new setup it offers the installation self-test (about 8 minutes, a
+synthetic patient, no patient data) and runs it in a background MATLAB while you work; the badge at the
+bottom right shows its progress and then whether the installation reproduces the reference results.
+
 Pick a Lead-DBS BIDS subject derivative folder, choose a feature set, click
 **Add Row**, fill in amplitude and contact fractions, click **Run**. Results
 are written to
@@ -81,6 +85,7 @@ after every completed row.
    setupPath
    ensure_capsule_ossdbs_env      % one-time: builds the pinned OSS-DBS environment (idempotent, resumable)
    capsulePredictor_selftest      % seconds: verifies Lead-DBS, the environment and the model
+   capsulePredictor_selftest('full')   % ~8 min: end-to-end on a synthetic patient (also offered by the GUI)
    ```
    `ensure_capsule_ossdbs_env` is also called automatically on the first run, so step 2 can be skipped;
    running it explicitly shows the progress of the download.
@@ -110,10 +115,33 @@ commit's declared `ngsolve==6.2.2307` returns spatially constant fields with num
 
 ```matlab
 capsulePredictor_selftest                  % quick: seconds, no patient data
-capsulePredictor_selftest('full', patientDir)   % ~25 min, runs every feature set end-to-end
+capsulePredictor_selftest('full')          % ~8 min, no patient data: every feature set end-to-end on a synthetic patient
+capsulePredictor_selftest('full', patientDir)   % ~25 min, every feature set end-to-end on one of your patients
 capsulePredictor_selftest('full', patientDir, 'Side', 'left')   % pin the hemisphere (default: first with a reconstruction)
 ```
 
+**Installation self-test (`'full'` without a patient).** CapsulePredictor builds a synthetic Lead-DBS
+subject on your machine from Lead-DBS's own MNI template (`capsule_phantom_subject`): the template T1 and
+tissue masks in a deliberately distorted "native" space (tilt, stretch, offset and smooth local
+deformations, also right at the target), the matching normalisation transforms, and two Medtronic
+B33005 electrodes placed directly in that native space at the STN.
+No patient data is involved and nothing extra is downloaded. It then runs distance, E-field and VTA at
+1-5 mA and PAM at 4 mA through exactly the code the GUI uses and compares the probabilities with
+reference values from the release workstation (`tests/selftest_expected/phantom_v<N>.json`):
+
+| Difference from the reference probability | Result |
+|---|---|
+| at most 0.01 | perfect |
+| at most 0.05 | imperfect fit (warning: the installation works but does not reproduce the reference exactly) |
+| more than 0.05 | fail |
+
+The GUI offers this test once per setup (CapsulePredictor version, Lead-DBS commit, OSS-DBS
+environment) and runs it in a separate MATLAB process, so the GUI stays usable; a network-licensed
+MATLAB uses one more licence meanwhile. Click the badge for details, to run the test again or to stop
+it. The result is kept in `<prefdir>/CapsulePredictor_selftest/`; the phantom (~265 MB) lives in
+`<tempdir>/CapsulePredictor_selftest_phantom` and is deleted afterwards.
+
+**Quick and patient levels.**
 The quick level checks the Lead-DBS entry points CapsulePredictor calls, the `ext_oss_env` hook,
 the environment against its pins, the per-segment feature aggregation against a stored golden vector and
 the prediction layer against golden rows embedded in each model file. The full level additionally
@@ -326,7 +354,7 @@ the maintainer.
 ```
 CapsulePredictor/
 ├── setupPath.m                      # add toolbox folders to the MATLAB path
-├── capsulePredictor_selftest.m      # quick / full install self-test
+├── capsulePredictor_selftest.m      # quick / phantom / patient self-test
 ├── CHANGELOG.md  CITATION.cff  .zenodo.json  DISCLAIMER.md  LICENSE
 ├── reference_data/
 │   ├── models/                      # compact models: pam, vta, efield, distance (.mat)
@@ -343,6 +371,7 @@ CapsulePredictor/
     ├── extract_plic_activations.m   # ten-file OSS-DBS run -> diameter-weighted PAM features
     ├── extract_plic_activations_merged.m  # merged-pathway run -> per-segment features (default)
     ├── features/                    # compute_feature_{pam,vta,efield,distance}.m, prepare_patient_context.m
+    ├── selftest/                    # phantom subject, test plan, background runner, GUI badge state
     ├── env/                         # pinned OSS-DBS environment, Lead-DBS compatibility check, provenance
     ├── helpers/                     # run_capsule_pipeline.m, stimtable_*.m, OSS-DBS option builders, PLIC merge helpers
     ├── gui/                         # uifigure StimTable interface

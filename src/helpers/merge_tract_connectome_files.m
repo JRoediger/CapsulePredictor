@@ -121,7 +121,11 @@ outDir = fileparts(outFile);
 if ~isempty(outDir) && ~isfolder(outDir)
     mkdir(outDir);
 end
-save(outFile, 'fibers', 'idx', 'fourindex', 'ea_fibformat', 'mirrored', 'boundaries', '-v7.3');
+% Write under a temporary name and rename: another MATLAB (the background self-test) may read the
+% file at the same time and must never see it half-written.
+tmpFile = sprintf('%s.tmp%06d.mat', outFile, randi(999999));
+save(tmpFile, 'fibers', 'idx', 'fourindex', 'ea_fibformat', 'mirrored', 'boundaries', '-v7.3');
+movefile(tmpFile, outFile, 'f');
 
 fprintf('Merged %d tracts (%s) into %s: %d total streamlines, %d total points\n', ...
     numel(segRomanList), strjoin(segRomanList, ','), outFile, cursor, size(allFibers,1));

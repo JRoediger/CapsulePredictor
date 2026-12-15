@@ -4,6 +4,25 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Installation self-test without patient data: `capsulePredictor_selftest('full')` builds a synthetic
+  Lead-DBS subject from Lead-DBS's own MNI template on the user's machine (`capsule_phantom_subject`;
+  deformed native space incl. non-linear deformation in the target region, matching ANTs transforms,
+  bilateral B33005 placed in native space) and runs distance, E-field and VTA at 1-5 mA and PAM at
+  4 mA end to end (~8 min). Results are graded against
+  `tests/selftest_expected/phantom_v1.json`: |dp| <= 0.01 perfect, <= 0.05 imperfect fit (warning),
+  otherwise fail.
+- The GUI offers this self-test once per setup (CapsulePredictor version, Lead-DBS commit, OSS-DBS
+  environment), runs it in a background MATLAB process while the GUI stays usable, shows progress with
+  an estimate of the time left, and keeps a self-test badge (passed / imperfect fit / failed / not run)
+  in the status bar.
+
+### Fixed
+- The merged PLIC connectome file is written under a temporary name and renamed, so a second MATLAB
+  process never reads it half-written.
+
 ## [1.0.1] – 2026-12-08
 
 Bug-fix release. Models, feature engines and predictions are unchanged

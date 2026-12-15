@@ -53,7 +53,8 @@ setpref(PREF_GROUP, PREF_NAME, patientDir);   % last-folder convenience only
 % Toolbox folders (src/stimfit is StimFit-only and deliberately not added).
 here = fileparts(mfilename('fullpath'));
 addpath(here, fullfile(here, 'helpers'), fullfile(here, 'gui'), ...
-    fullfile(here, 'features'), fullfile(here, 'env'));
+    fullfile(here, 'features'), fullfile(here, 'env'), fullfile(here, 'selftest'));
+addpath(fileparts(here));   % capsulePredictor_selftest.m (repo root)
 
 % Lead-DBS compatibility (entry points, ext_oss_env support, commit record)
 % and the bundled PLIC_Sahin2026 connectome (copied into Lead-DBS on first

@@ -6,13 +6,18 @@ function capsule_stimtable_gui(StimTable, tableFile, patientDir, numContacts, el
 %          with a runtime hint, Verbose checkbox
 %   row 2  scope notice (postoperative reconstructions only, research use)
 %   row 3  editable uitable (schema 2.0, see stimtable_create)
-%   row 4  status line
+%   row 4  status line | self-test badge (click: details, run or stop the installation self-test)
 %
 % Feature set: the dropdown is the default for rows added with Add Row; the
 % FeatureSet cell of every row stays editable, so one table can hold the
 % same stimulation setting evaluated with several feature sets for
 % comparison. Run processes every row whose PredictedProb is NaN with the
 % row's own feature set and saves the table after each row.
+%
+% Self-test: the first time the GUI opens for a setup (CapsulePredictor version, Lead-DBS commit,
+% OSS-DBS environment) that has not been self-tested, it offers once to run the ~8-minute phantom
+% self-test in a background MATLAB (capsule_selftest_background). The badge shows its progress and
+% then the result: passed / imperfect fit / failed / not run.
 
 [~, subjId] = fileparts(patientDir);
 FS   = stimtable_featuresets();
@@ -62,10 +67,13 @@ tbl = uitable(g, 'Data', StimTable, ...
 tbl.Layout.Row = 3;
 
 % --- row 4: status --------------------------------------------------------
-statusGrid = uigridlayout(g, [1 1], 'Padding', [5 5 5 5]);
+statusGrid = uigridlayout(g, [1 2], 'Padding', [5 5 5 5], 'ColumnWidth', {'1x', 420});
 statusGrid.Layout.Row = 4;
 status = uilabel(statusGrid, 'Text', 'Idle. Add rows, then click Run.', ...
     'HorizontalAlignment', 'left');
+stBadge = uibutton(statusGrid, 'Text', 'Self-test: checking...', 'FontWeight', 'bold', ...
+    'ButtonPushedFcn', @(~,~)onSelftestBadge(), ...
+    'Tooltip', 'Installation self-test on a synthetic patient (no patient data). Click for details.');
 
 fig.UserData.tbl        = tbl;
 fig.UserData.runBtn     = runBtn;
@@ -74,7 +82,13 @@ fig.UserData.delBtn     = delBtn;
 fig.UserData.fsDrop     = fsDrop;
 fig.UserData.verboseChk = verboseChk;
 fig.UserData.status     = status;
+fig.UserData.stBadge    = stBadge;
+fig.UserData.stTimer    = [];
+fig.UserData.stSig      = [];
+fig.CloseRequestFcn     = @(~,~)onClose();
 updateHint();
+drawnow;
+initSelftest();
 
 % --- nested callbacks -----------------------------------------------------
     function updateHint()
@@ -120,6 +134,14 @@ updateHint();
 
     function onRun()
         T = fig.UserData.tbl.Data;
+        bg = capsule_selftest_background('status');
+        if bg.running
+            sel = uiconfirm(fig, sprintf(['The installation self-test is still running in the background ' ...
+                '(%s).\n\nRunning predictions now works, but both take longer while they share the computer.'], ...
+                bg.progress.text), 'Self-test running', ...
+                'Options', {'Run anyway', 'Cancel'}, 'DefaultOption', 'Cancel');
+            if strcmp(sel, 'Cancel'), return, end
+        end
         if height(T) == 0
             uialert(fig, 'Add at least one row before running.', 'Empty table');
             return
@@ -273,6 +295,114 @@ updateHint();
         setBusy(false);
     end
 
+    % --- self-test badge -------------------------------------------------
+    function initSelftest()
+        try
+            fig.UserData.stSig = capsule_selftest_state('signature');
+            s = refreshBadge();
+        catch ME
+            stBadge.Text = 'Self-test: status unavailable';
+            stBadge.Tooltip = ME.message;
+            return
+        end
+        if strcmp(s.status, 'running')
+            startPolling();
+        elseif any(strcmp(s.status, {'never', 'outdated', 'stopped'})) && ...
+                ~capsule_selftest_state('asked', fig.UserData.stSig)
+            capsule_selftest_state('markAsked', fig.UserData.stSig);
+            why = 'CapsulePredictor has not been self-tested on this computer yet.';
+            if strcmp(s.status, 'outdated'), why = 'CapsulePredictor, Lead-DBS or the OSS-DBS environment changed since the last self-test.'; end
+            sel = uiconfirm(fig, sprintf(['%s\n\nThe self-test runs every feature set end to end on a synthetic ' ...
+                'patient and compares the results with reference values. It takes about 10 minutes in a ' ...
+                'separate MATLAB process: you can keep working ' ...
+                'here meanwhile. The badge at the bottom right shows its progress and result.'], why), ...
+                'Installation self-test', 'Options', {'Run in background', 'Not now'}, ...
+                'DefaultOption', 'Run in background', 'CancelOption', 'Not now');
+            if strcmp(sel, 'Run in background')
+                startSelftest();
+            end
+        end
+    end
+
+    function s = refreshBadge()
+        s = capsule_selftest_state('get', fig.UserData.stSig);
+        stBadge.Text = s.label;
+        stBadge.FontColor = s.color;
+        stBadge.Tooltip = [s.detail, newline, newline, 'Click for details.'];
+    end
+
+    function startSelftest()
+        try
+            stBadge.Text = 'Self-test: starting...';
+            drawnow;
+            capsule_selftest_background('start');
+            startPolling();
+            refreshBadge();
+        catch ME
+            uialert(fig, sprintf(['The background self-test could not be started:\n%s\n\nYou can run it in ' ...
+                'MATLAB instead: capsulePredictor_selftest(''full'')'], ME.message), 'Self-test');
+            refreshBadge();
+        end
+    end
+
+    function startPolling()
+        stopPolling();
+        fig.UserData.stTimer = timer('ExecutionMode', 'fixedSpacing', 'Period', 3, ...
+            'BusyMode', 'drop', 'TimerFcn', @(~,~)onPoll(), 'Name', 'CapsulePredictorSelftestPoll');
+        start(fig.UserData.stTimer);
+    end
+
+    function stopPolling()
+        t = fig.UserData.stTimer;
+        if ~isempty(t) && isvalid(t)
+            stop(t); delete(t);
+        end
+        fig.UserData.stTimer = [];
+    end
+
+    function onPoll()
+        if ~isvalid(fig), return, end
+        try
+            s = refreshBadge();
+        catch
+            return
+        end
+        if ~strcmp(s.status, 'running')
+            stopPolling();
+            switch s.status
+                case 'passed'
+                    fig.UserData.status.Text = 'Self-test passed: this installation reproduces the reference results.';
+                case {'imperfect', 'unreferenced', 'failed', 'stopped'}
+                    uialert(fig, s.detail, s.label, 'Icon', iif(strcmp(s.status, 'failed'), 'error', 'warning'));
+            end
+        end
+    end
+
+    function onSelftestBadge()
+        s = refreshBadge();
+        if strcmp(s.status, 'running')
+            sel = uiconfirm(fig, s.detail, 'Self-test running', ...
+                'Options', {'Keep running', 'Stop the self-test'}, 'DefaultOption', 'Keep running', ...
+                'CancelOption', 'Keep running');
+            if strcmp(sel, 'Stop the self-test')
+                capsule_selftest_background('stop');
+                refreshBadge();
+            end
+        else
+            sel = uiconfirm(fig, s.detail, s.label, ...
+                'Options', {'Run self-test now', 'Close'}, 'DefaultOption', 'Close', 'CancelOption', 'Close');
+            if strcmp(sel, 'Run self-test now')
+                startSelftest();
+            end
+        end
+    end
+
+    function onClose()
+        % The background self-test keeps running when the window closes; its result is shown next time.
+        stopPolling();
+        delete(fig);
+    end
+
     function saveTable()
         StimTable = fig.UserData.tbl.Data;
         save(tableFile, 'StimTable');
@@ -295,4 +425,9 @@ function mask = editableMask(T, cols)
 % PulseWidth_us (model trained at 60 us only), outputs and provenance.
 names = T.Properties.VariableNames;
 mask  = ismember(names, cols.input) & ~strcmp(names, 'PulseWidth_us');
+end
+
+
+function out = iif(cond, a, b)
+if cond, out = a; else, out = b; end
 end
