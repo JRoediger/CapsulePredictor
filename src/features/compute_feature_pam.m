@@ -22,6 +22,7 @@ function [feat, info] = compute_feature_pam(row, stimLabel, patientDir, ctx)
 
 t0 = tic;
 S = build_S_from_row(row, stimLabel, ctx.options);
+guard = capsule_homogeneous_override('activate', ctx.options); %#ok<NASGU> path shadow for the homogeneous conductor, removed on exit
 if ctx.verbose
     runStatus = ea_genvat_butenko(S, ctx.options);
 else

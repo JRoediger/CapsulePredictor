@@ -37,10 +37,14 @@ if istable(row), row = table2struct(row); end
 pct = zeros(1, ctx.numContacts);
 for k = 1:ctx.numContacts, pct(k) = double(row.(sprintf('c%d', k))); end
 ipg = double(row.IPG);
+conductor = 'spm';
+if isfield(ctx.options, 'conductor') && ~isempty(ctx.options.conductor), conductor = ctx.options.conductor; end
 keyStr = sprintf('%s|%s|%s', ctx.side, mat2str(pct, 6), mat2str(ipg, 6));
+if ~strcmp(conductor, 'spm'), keyStr = [keyStr '|' conductor]; end      % SPM keys unchanged (0.2.0 caches stay valid)
 key = local_hash(keyStr);
-label = sprintf('CapsulePredictor_efield1mA_%s_%s', ctx.sideTag, key);
-cacheFile = fullfile(ctx.cacheDir, sprintf('efield_ref_%s_%s.mat', ctx.sideTag, key));
+tag = ''; if ~strcmp(conductor, 'spm'), tag = ['_' conductor]; end
+label = sprintf('CapsulePredictor_efield1mA%s_%s_%s', tag, ctx.sideTag, key);
+cacheFile = fullfile(ctx.cacheDir, sprintf('efield_ref%s_%s_%s.mat', tag, ctx.sideTag, key));
 
 if isfile(cacheFile)
     c = load(cacheFile);
@@ -64,6 +68,7 @@ vs.butenko_N_samples = 1;
 opt.prefs.machine.vatsettings = vs;
 
 S = build_S_from_row(rowRef, label, opt);
+guard = capsule_homogeneous_override('activate', opt); %#ok<NASGU> path shadow for the homogeneous conductor, removed on exit
 if ctx.verbose
     runStatus = ea_genvat_butenko(S, opt);
 else
@@ -80,7 +85,7 @@ assert(isfile(nii), 'efield_reference_fiber_max:no_nii', '4D E-field file not fo
 fiber_max = fiber_max_from_4d_nii(nii, ctx.segs_native, UNIT_SCALE);   % natural order, V/m at 1.0 mA
 
 if ~isfolder(ctx.cacheDir), mkdir(ctx.cacheDir); end
-c = struct('fiber_max', fiber_max, 'keyStr', keyStr, 'label', label, 'nii', nii, ...
+c = struct('fiber_max', fiber_max, 'keyStr', keyStr, 'label', label, 'nii', nii, 'conductor', conductor, ...
     'reference_mA', REF_MA, 'unit_scale', UNIT_SCALE, 'units', 'V/m', 'date', char(datetime('now')), 'segment_order', 'natural');
 save(cacheFile, '-struct', 'c');
 info = struct('label', label, 'nii', nii, 'cached', false, 'reference_mA', REF_MA, 'runtime_s', toc(t0), 'segment_order', 'natural');

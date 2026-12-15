@@ -17,7 +17,8 @@ function [prob, ciLow, ciUp, feat, info] = run_capsule_pipeline(row, stimLabel, 
 %   stimLabel   per-row label; OSS-DBS output goes to
 %               <patient>/stimulations/native/<stimLabel>/
 %   patientDir  Lead-DBS BIDS subject derivative folder
-%   featureSet  'pam' | 'vta' | 'efield' | 'distance' (see stimtable_featuresets)
+%   featureSet  a registry key (stimtable_featuresets): 'pam', 'vta', 'efield',
+%               'distance', 'vta_postop', 'efield_postop', 'logfield_postop'
 %   model       [] to load reference_data/models/<featureSet>.mat (cached per
 %               session; its SHA-256 goes into the provenance), or a model
 %               struct already loaded by the caller
@@ -42,20 +43,10 @@ function [prob, ciLow, ciUp, feat, info] = run_capsule_pipeline(row, stimLabel, 
 % under <patient>/stimulations/predictions/MotorContractions_Roediger2026/
 % capsule_cache/, so rows differing only in amplitude share one
 % solve; the runtime hint applies to the first row of a configuration.
-%
-% Legacy call (CapsulePredictor 1.x / StimFit's estimateCapsuleProb_PAM.m):
-%   [prob, ciLow, ciUp, wPAM] = run_capsule_pipeline(row, stimLabel, ...
-%                                   patientDir, options, model, verbose)
-% is still accepted: a 4th argument that is an options struct (has .prefs)
-% selects the PAM feature set and is passed on as ctx.options.
+% Models that run no OSS-DBS (fastfield, distance) get a light context
+% (prepare_patient_context): no OSS-DBS options, environment or connectome.
+% StimFit does not call this function; it uses capsule_load / capsule_prob.
 
-% ---- legacy signature shim -------------------------------------------
-if isstruct(featureSet) && isfield(featureSet, 'prefs')
-    legacyOptions = featureSet;
-    if nargin >= 6, verbose = ctx; else, verbose = false; end
-    featureSet = 'pam';
-    ctx = struct('options', legacyOptions);
-end
 if nargin < 5, model = [];   end
 if nargin < 6, ctx = [];     end
 if nargin < 7 || isempty(verbose), verbose = false; end
@@ -72,12 +63,28 @@ assert(any(strcmp(side, {'left','right'})), ...
 amp = double(row.Amplitude_mA);
 
 % ---- model -----------------------------------------------------------
-[model, modelFile, modelHash] = resolve_model(model, fs.key);
+[model, modelFile, modelHash] = resolve_model(model, fs);
 
 % ---- [1/3] context ---------------------------------------------------
 fprintf('   [1/3] Patient context (%s, %s side)...\n', fs.key, side);
-if isempty(ctx) || ~isstruct(ctx) || ~isfield(ctx, 'side') || ~strcmp(ctx.side, side)
-    ctx = prepare_patient_context(patientDir, side);
+% The conductor is a property of the model (registry). The optional StimTable column
+% 'Conductor' may still override it for the published SPM models (experimental runs,
+% e.g. the Part C diagnostics); a model that declares another conductor always wins.
+conductor = fs.conductor; if strcmp(conductor, 'none'), conductor = 'spm'; end
+if (istable(row) && any(strcmp(row.Properties.VariableNames, 'Conductor'))) || (isstruct(row) && isfield(row, 'Conductor'))
+    c = char(string(row.Conductor(1)));
+    if ~isempty(c) && ~strcmpi(c, '<missing>') && ~strcmpi(c, conductor)
+        if strcmp(fs.conductor, 'spm') && fs.published
+            conductor = lower(c);
+        else
+            warning('run_capsule_pipeline:conductor', 'Row asks for conductor "%s" but model %s is a %s model; using %s.', c, fs.key, fs.conductor, conductor);
+        end
+    end
+end
+if isempty(ctx) || ~isstruct(ctx) || ~isfield(ctx, 'side') || ~strcmp(ctx.side, side) ...
+        || ~isfield(ctx, 'conductor') || ~strcmp(ctx.conductor, conductor) ...
+        || (fs.needsOSS && isfield(ctx, 'light') && ctx.light)
+    ctx = prepare_patient_context(patientDir, side, false, conductor, ~fs.needsOSS);
     ctx.side = side;
 end
 ctx.verbose = verbose;
@@ -159,9 +166,10 @@ if cond, out = a; else, out = b; end
 end
 
 
-function [model, modelFile, modelHash] = resolve_model(model, key)
-% Load reference_data/models/<key>.mat once per session (persistent cache)
+function [model, modelFile, modelHash] = resolve_model(model, fs)
+% Load reference_data/models/<fs.key>.mat once per session (persistent cache)
 % and hash the file; a model struct passed by the caller is used as is.
+key = fs.key;
 persistent CACHE
 if isempty(CACHE), CACHE = containers.Map(); end
 
@@ -193,10 +201,16 @@ else
     error('run_capsule_pipeline:model', 'model must be [], a file name or a struct.');
 end
 
-if isfield(model, 'feature_set') && ~strcmpi(char(string(model.feature_set)), key)
+% The model file declares its feature family (feature_set) and, for registry models
+% beyond the published four, its registry name (model_name); both must match.
+if isfield(model, 'feature_set') && ~strcmpi(char(string(model.feature_set)), fs.family)
     warning('run_capsule_pipeline:modelmismatch', ...
-        'Model file declares feature set "%s" but "%s" was requested.', ...
-        char(string(model.feature_set)), key);
+        'Model file declares feature family "%s" but model %s (family %s) was requested.', ...
+        char(string(model.feature_set)), key, fs.family);
+end
+if isfield(model, 'model_name') && ~strcmpi(char(string(model.model_name)), key)
+    warning('run_capsule_pipeline:modelmismatch', ...
+        'Model file declares registry name "%s" but "%s" was requested.', char(string(model.model_name)), key);
 end
 end
 

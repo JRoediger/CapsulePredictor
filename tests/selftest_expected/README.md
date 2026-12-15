@@ -9,6 +9,8 @@ Consumed by `capsulePredictor_selftest.m`.
 
 Feature tolerances (`feat_abs` in `capsule_selftest_plan`, bounds from the 0.2.0 release validation, `docs/VALIDATION.md`): PAM 20 percentage points, VTA 35 percentage points, E-field 250 V/m, distance 1e-3 mm. Feature values may differ somewhat between OSS-DBS builds (meshing, lattice, axon seeding); the probability and CI thresholds are the primary criterion.
 
+The StimFit-facing models (`*_postop`, fastfield representation) have no rows here: they read the patient's StimFit E-field library, which the phantom does not have. Their apply layer is checked against the golden rows in their model files (quick level), their feature engine by the data-free unit tests (`tests/test_capsule_api.m`, `tests/test_features.m`); on a patient folder with a StimFit library the full level adds the `superposition` and `stimfit_api` checks.
+
 Apply-layer golden rows are not stored here: they live inside each `reference_data/models/<featureset>.mat` as `golden` (struct array with `feat` 1x10, `amplitude`, `prob`, `ci_low`, `ci_up`), exported by CapsPAM together with the model.
 
 Phantom file: when `capsule_phantom_subject` or the rows in `capsule_selftest_plan` change, bump

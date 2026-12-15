@@ -20,7 +20,13 @@ function result = capsulePredictor_selftest(level, patientDir, varargin)
 %   capsulePredictor_selftest('full', patientDir)   ~30 min, a real Lead-DBS BIDS subject folder:
 %       quick + 5 + 6 with every feature set at 1 and 3 mA, checking structural invariants only
 %       (finite features, probability inside its CI, rising with amplitude); reference values come
-%       from the phantom level.
+%       from the phantom level. With a StimFit-facing model in 'FeatureSets' (*_postop, fastfield
+%       representation) and a StimFit E-field library in the patient folder, two more checks run:
+%                7. superposition: the fastfield basis against a direct solve of a fractionated
+%                   configuration in the same representation;
+%                8. stimfit_api: capsule_load / capsule_prob against the GUI path, bit for bit, and
+%                   the cost of one evaluation and of a monopolar review.
+%       Without a library both are skipped, and so are the *_postop end-to-end rows.
 %   ... = capsulePredictor_selftest(..., 'FeatureSets', {'pam','distance'}, 'Keep', true, 'Throw', false, 'Side', 'left')
 %   ... = capsulePredictor_selftest('full', '', 'StatusFile', f, 'StopFile', g, 'Record', false)
 %         StatusFile: progress record for capsule_selftest_progress (rewritten after every step);
@@ -257,11 +263,12 @@ if strcmp(level, 'full') && ~isempty(envPath)
                 ctx.options.prefs.ext_oss_env = envPath;
                 stimRow = row_to_stimrow(row, ctx);
                 stimLabel = sprintf('%s_r%02d', runLabel, r);
-                switch row.featureset
-                    case 'pam',      feat = compute_feature_pam(stimRow, stimLabel, patientDir, ctx);
-                    case 'efield',   feat = compute_feature_efield(stimRow, stimLabel, patientDir, ctx);
-                    case 'vta',      feat = compute_feature_vta(stimRow, stimLabel, patientDir, ctx);
-                    case 'distance', feat = compute_feature_distance(stimRow, patientDir, ctx);
+                fsr = stimtable_featuresets(row.featureset);            % registry dispatch (engine, signature)
+                ctx.conductor = fsr.conductor; if strcmp(ctx.conductor, 'none'), ctx.conductor = 'spm'; end
+                if fsr.takesStimLabel
+                    feat = fsr.engine(stimRow, stimLabel, patientDir, ctx);
+                else
+                    feat = fsr.engine(stimRow, patientDir, ctx);
                 end
                 model = load(fullfile(root, 'reference_data', 'models', [row.featureset, '.mat']));
                 [prob, lo, up] = predict_capsule(feat, row.amplitude, model);
@@ -279,9 +286,98 @@ if strcmp(level, 'full') && ~isempty(envPath)
                     C(end+1, :) = {name, 'pass', sprintf('p=%.3f [%.3f, %.3f], invariants only', prob, lo, up), toc(t)}; %#ok<AGROW>
                 end
             catch ME
-                C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+                if strcmp(ME.identifier, 'fastfield_reference_fiber_max:noLibrary')
+                    C(end+1, :) = {name, 'skip', ME.message, toc(t)}; %#ok<AGROW> *_postop row without a StimFit library
+                else
+                    C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+                end
             end
             S = status_set(S, stepName, C{end, 2}, C{end, 3}, toc(t));
+        end
+        % 7 fastfield basis: superposition of StimFit's per-contact templates against a direct
+        % OSS-DBS solve of the same fractionated configuration in the same representation
+        % (lattice -> StimFit grid -> fibre nodes). Only when the patient has a StimFit library
+        % and a fastfield model was requested; acceptance from the 2026-10-29 validation.
+        ffSets = o.FeatureSets(cellfun(@(k) strcmp(stimtable_featuresets(k).representation, 'fastfield'), o.FeatureSets));
+        if isempty(rows), hemiFF = plan.hemisphere; else, hemiFF = rows(1).hemisphere; end
+        if ~isempty(ffSets) && ~stopped
+            t = tic; name = 'superposition';
+            try
+                hemi = hemiFF;
+                ctx = prepare_patient_context(patientDir, hemi); ctx.options.prefs.ext_oss_env = envPath; ctx.conductor = 'spm';
+                Lib = stimfit_library_paths(patientDir, hemi, 'spm', ctx.numContacts);
+                if ~Lib.complete
+                    C(end+1, :) = {name, 'skip', sprintf('no StimFit library for the %s side (%d files missing)', hemi, numel(Lib.missing)), toc(t)}; %#ok<AGROW>
+                else
+                    frac = zeros(1, ctx.numContacts); frac(min(2, ctx.numContacts)) = -33; frac(min(3, ctx.numContacts)) = -33; frac(min(4, ctx.numContacts)) = -34;
+                    vars = [{'Hemisphere', 'Amplitude_mA', 'PulseWidth_us', 'IPG'}, arrayfun(@(k) sprintf('c%d', k), 1:ctx.numContacts, 'UniformOutput', false)];
+                    fracRow = cell2table([{categorical(string(hemi), {'left', 'right'}), 1.0, 60, 100}, num2cell(frac)], 'VariableNames', vars);
+                    fmB = fastfield_reference_fiber_max(fracRow, patientDir, ctx);                        % basis superposition
+                    ctx.verbose = false; [~, dinfo] = efield_reference_fiber_max(fracRow, patientDir, ctx); % direct solve (cached per configuration)
+                    csv = fullfile(patientDir, 'stimulations', 'native', dinfo.label, ['OSS_sim_files_' ctx.sideTag], 'Results', 'E_field_Lattice.csv');
+                    if ~isfile(csv)
+                        C(end+1, :) = {name, 'skip', 'direct solve served from cache without its run folder; delete the cache entry to re-solve', toc(t)}; %#ok<AGROW>
+                    else
+                        tpl = lattice_csv_to_template(csv, Lib.gridFile, 1.0);
+                        g = load(Lib.gridFile); Gn = reshape(double(g.grid_native(:, :, :, 1:3)), [], 3); valid = all(isfinite(tpl), 2);
+                        fmD = zeros(10, 100);
+                        Fd = arrayfun(@(d) scatteredInterpolant(Gn(valid, :), tpl(valid, d), 'linear', 'none'), 1:3, 'UniformOutput', false);
+                        for s = 1:10
+                            fibs = double(ctx.segs_native{s}); V = [Fd{1}(fibs(:, 1:3)), Fd{2}(fibs(:, 1:3)), Fd{3}(fibs(:, 1:3))];
+                            mag = sqrt(sum(V .^ 2, 2)); id = fibs(:, 4);
+                            for f = 1:100, v = mag(id == f); v = v(isfinite(v)); if ~isempty(v), fmD(s, f) = max(v); end; end
+                        end
+                        m = fmD > 20; ratio = median(fmB(m) ./ fmD(m));
+                        mdl = load(fullfile(root, 'reference_data', 'models', 'logfield_postop.mat'));
+                        dpMax = 0;
+                        for A = [1 3 5]
+                            pB = predict_capsule(aggregate_logfield(fmB, A, 1), A, mdl); pD = predict_capsule(aggregate_logfield(fmD, A, 1), A, mdl);
+                            dpMax = max(dpMax, abs(pB - pD));
+                        end
+                        detail = sprintf('peak ratio basis/direct %.3f (n=%d), max |dp| %.3f at 1/3/5 mA', ratio, nnz(m), dpMax);
+                        if abs(ratio - 1) <= 0.03 && dpMax <= 0.02
+                            C(end+1, :) = {name, 'pass', detail, toc(t)}; %#ok<AGROW>
+                        else
+                            C(end+1, :) = {name, 'fail', [detail, ' (tol: ratio within 0.97-1.03, |dp| <= 0.02)'], toc(t)}; %#ok<AGROW>
+                        end
+                    end
+                end
+            catch ME
+                C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+            end
+        end
+        % 8 StimFit API: capsule_load / capsule_prob against the GUI path (run_capsule_pipeline) for one
+        % fractionated setting whose weights are exact in both forms (2 mA, 25 % / 75 %), so the two
+        % must agree bit for bit; plus the cost of one evaluation and of a whole monopolar review.
+        if ~isempty(ffSets) && ~stopped
+            t = tic; name = 'stimfit_api';
+            key = ffSets{1}; if any(strcmp(ffSets, 'logfield_postop')), key = 'logfield_postop'; end
+            try
+                hemi = hemiFF;
+                M = capsule_load(key, patientDir, hemi);
+                K = M.numContacts; cdist = zeros(K, 1); cdist(min(2, K)) = 0.5; cdist(min(3, K)) = 1.5;
+                pApi = capsule_prob(M, cdist);
+                frac = -100 * cdist' / 2;
+                vars = [{'Hemisphere', 'Amplitude_mA', 'PulseWidth_us', 'IPG'}, arrayfun(@(k) sprintf('c%d', k), 1:K, 'UniformOutput', false)];
+                guiRow = cell2table([{categorical(string(hemi), {'left', 'right'}), 2.0, 60, 100}, num2cell(frac)], 'VariableNames', vars);
+                [~, pGui] = evalc('run_capsule_pipeline(guiRow, [runLabel ''_api''], patientDir, key, [], [], false)');
+                nRep = 200; tt = tic; for i = 1:nRep, capsule_prob(M, cdist); end; msOne = 1000 * toc(tt) / nRep;
+                review = kron(eye(K), 0.5:0.5:5);                                % every contact alone at 0.5..5 mA
+                tt = tic; capsule_prob(M, review); msReview = 1000 * toc(tt);
+                detail = sprintf('%s: API %.6f, GUI %.6f; %.1f ms per evaluation, %d-setting review %.0f ms; basis %d of %d fibre nodes', ...
+                    key, pApi, pGui, msOne, size(review, 2), msReview, M.basis.nNode, M.basis.nNodeAll);
+                if isequal(pApi, pGui)
+                    C(end+1, :) = {name, 'pass', detail, toc(t)}; %#ok<AGROW>
+                else
+                    C(end+1, :) = {name, 'fail', [detail, ' (API and GUI must agree exactly)'], toc(t)}; %#ok<AGROW>
+                end
+            catch ME
+                if strcmp(ME.identifier, 'capsule_load:noLibrary')
+                    C(end+1, :) = {name, 'skip', ME.message, toc(t)}; %#ok<AGROW>
+                else
+                    C(end+1, :) = {name, 'fail', ME.message, toc(t)}; %#ok<AGROW>
+                end
+            end
         end
         % monotonicity across amplitudes within a feature set (warn only)
         for fs = unique({rows.featureset})
@@ -427,7 +523,9 @@ function S = status_add_rows(S, rows, plan)
 seen = {};
 for r = 1:numel(rows)
     fs = rows(r).featureset;
-    if any(strcmp(seen, fs)), sec = plan.seconds.row.(fs); else, sec = plan.seconds.firstRow.(fs); seen{end+1} = fs; end %#ok<AGROW>
+    if isfield(plan.seconds.row, fs), sRow = plan.seconds.row.(fs); sFirst = plan.seconds.firstRow.(fs);
+    else, sRow = 2; sFirst = 60; end   % *_postop: fibre basis ~1 min per hemisphere, then seconds per row
+    if any(strcmp(seen, fs)), sec = sRow; else, sec = sFirst; seen{end+1} = fs; end %#ok<AGROW>
     S = status_add(S, row_step_name(rows(r)), sec);
 end
 status_write(S);
@@ -499,7 +597,8 @@ if nargin >= 3 && ~isempty(side)
     assert(numel(recon.reco.props) >= idx && ~isempty(recon.reco.props(idx).elmodel), ...
         'capsulePredictor_selftest:noReco', 'No reconstruction for the %s hemisphere in %s', hemi, patientDir);
 end
-order = {'distance', 'efield', 'vta', 'pam'};
+reg = stimtable_featuresets();                     % fastfield (*_postop) models are fast too: after distance
+order = [{'distance'}, {reg(strcmp({reg.representation}, 'fastfield')).key}, {'efield', 'vta', 'pam'}];
 featureSets = order(ismember(order, featureSets));
 rows = struct('featureset', {}, 'hemisphere', {}, 'amplitude', {}, 'contact', {}, 'ipg', {}, 'pulsewidth', {});
 for fs = featureSets

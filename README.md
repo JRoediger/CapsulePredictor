@@ -181,12 +181,14 @@ directional electrodes are supported; the number of contact columns is taken
 from the reconstruction (`reco.props.elmodel`).
 
 The GUI loads or creates `StimTable.mat` (see path above). Each row is one
-stimulation setting evaluated with one feature set:
+stimulation setting evaluated with one model of the registry (see
+[Models](#models) below):
 
-- **Feature set** (toolbar dropdown) is the default for rows added with
+- **Model** (toolbar dropdown) is the default for rows added with
   **Add Row**; the `FeatureSet` cell of every row can be changed in the
-  table, so the same setting can be entered once per feature set and the
-  predictions compared side by side.
+  table, so the same setting can be entered once per model and the
+  predictions compared side by side. The dropdown lists the four published
+  models first; they are the default.
 - **Run** validates all rows (charge balance, positive amplitude, at least
   one cathode) and then processes every row whose `PredictedProb` is still
   NaN, in order, with the row's own feature set. The table is saved after
@@ -210,7 +212,7 @@ settings over several contacts (case +100 %) run without a warning.
 | `PulseWidth_us` | Pulse width (µs); locked at 60 (trained regime) | 60 |
 | `IPG` | Case fraction in % (positive = anode); trained at +100 | +100 |
 | `c1` … `cK` | Contact fractions in % (negative = cathode, positive = anode); `sum(c1..cK) + IPG` must be 0 | 0 |
-| `FeatureSet` | `pam`, `vta`, `efield` or `distance` | dropdown value |
+| `FeatureSet` | Registry key of the model: `pam`, `vta`, `efield`, `distance` (published), or a StimFit-facing key such as `logfield_postop` (see [Models](#models)) | dropdown value |
 | `PredictedProb` | Output: marginalised P(motor contraction) | NaN |
 | `CI_lower`, `CI_upper` | Output: 95 % confidence interval on the probability scale | NaN |
 | `PLIC_I` … `PLIC_X` | Output: the ten per-segment features that entered the model, anteromedial (I) to posterolateral (X); meaning given by `FeatureUnit` | NaN |
@@ -225,6 +227,68 @@ settings over several contacts (case +100 %) run without a warning.
 Tables written by CapsulePredictor 1.x (no `FeatureSet`/provenance columns)
 are migrated on load; the original file is kept as
 `StimTable_backup_v1.mat` in the same folder.
+
+### Models
+
+Every model CapsulePredictor can run is one entry of the registry
+(`src/helpers/stimtable_featuresets.m`) and one file
+`reference_data/models/<key>.mat` (`SHA256SUMS` lists the checksums the
+`ModelHash` column records). The StimFit-facing keys are
+`<family>_<cohort>`; conductor and representation are fields of the entry:
+
+| Key | Family | Conductor | Representation | Cohort | Needs |
+|---|---|---|---|---|---|
+| `pam` (default), `vta`, `efield`, `distance` | as named | SPM segmentation (ColeCole4); none for distance | lattice: one OSS-DBS solve per contact configuration, Lead-DBS 4D export | pooled intraop + postop (the paper) | pinned OSS-DBS env (not for `distance`) |
+| `vta_postop`, `efield_postop`, `logfield_postop` | VTA, mean peak field, mean log(1 + peak field) | SPM segmentation (ColeCole4) | fastfield: the patient's StimFit E-field library (per-contact templates on the warped StimFit grid), superposed for any configuration | postop only | the StimFit library (below); no OSS-DBS run |
+
+The published models are those of Roediger et al. 2026 (release 0.2.0). The
+`*_postop` models are the StimFit-facing models: StimFit calls CapsulePredictor
+with one of these keys and gets a prediction in seconds, because the fields
+come from the library StimFit has already simulated. They need, per patient
+and hemisphere, the files StimFit's preprocessing writes
+(`generate_EF_in_native_ossdbs.m`, `warpmodeltonative.m`), in StimFit's
+current layout or its legacy one (the current one is searched first):
+
+```
+<patient>/StimFit/cache/<model id>/native/grid_native_<left|right>.mat
+<patient>/StimFit/cache/<model id>/native/elmov_mA_Heterogeneous_ColeCole4/c0<k>_a50_efield_<left|right>.mat   (k = 1..K)
+<patient>/StimFit/native/...                                                                       (legacy, same names)
+```
+
+CapsulePredictor does not build this library itself; without it a `*_postop`
+row fails with `fastfield_reference_fiber_max:noLibrary` naming the missing
+files. The first row of a hemisphere builds a per-fibre basis from the
+templates (about half a minute, cached under `capsule_cache/fastfield_basis_*.mat`
+and invalidated when the library or the warped PLIC changes); every further
+row of that hemisphere takes seconds. Fastfield features are read from the StimFit grid
+(linear interpolation), which gives per-fibre peaks about 5 % below the
+lattice export the published models were trained on; the `*_postop` models
+were therefore trained on that representation (CapsPAM
+`scripts/main/export_models_stimfit_postop.m`) and must not be mixed with the
+lattice engines. Validation of the representation and of the superposition in
+`docs/VALIDATION.md`.
+
+### StimFit API
+
+StimFit uses one of the `*_postop` models as the side-effect constraint of its
+optimizer, through three functions in `src/` (CapsulePredictor's `src/` on the
+MATLAB path, Lead-DBS for the first PLIC warp of a patient):
+
+```matlab
+capsule_models()                                   % the models StimFit may use; logfield_postop is the default
+M = capsule_load('logfield_postop', patientDir, 'left', library, 'CacheFile', f);   % once per hemisphere
+p = capsule_prob(M, cdist);                        % cdist: K x n contact currents in mA (cathodic > 0)
+```
+
+`library` is `[]` (searched in the patient folder as above) or
+`struct('gridFile', ..., 'templateFiles', {...}, 'simAmp_mA', 5)`. `M` is
+plain data (about 40 MB), safe in a function handle and on parallel workers.
+`capsule_prob` takes the amplitude as the sum of the cathodic currents,
+superposes the per-contact fields, aggregates the model's feature and returns
+the marginal probability, in the same functions the GUI uses for a StimTable
+row: a row with the same contact weights gives the same number. One
+evaluation takes about 6 ms on test lead A, a monopolar review of 80 settings
+about 0.3 s (`docs/VALIDATION.md`).
 
 ## Output interpretation
 
@@ -299,6 +363,12 @@ deleted at any time (it is rebuilt on demand).
 - **Runtime.** On a typical workstation a `pam` row takes 10–15 min, a `vta`
   or `efield` row about 1.5 min for the first row of a contact configuration
   (one cached E-field solve) and seconds afterwards, a `distance` row seconds.
+  A `*_postop` row takes about a minute for the first row of a hemisphere
+  (basis from the StimFit library) and seconds afterwards, for any contact
+  configuration.
+- **The `*_postop` models are StimFit-facing.** They require the patient's StimFit
+  E-field library and were trained postop-only; their validation record is
+  the StimFit integration (docs/VALIDATION.md), not the paper.
 
 ## Troubleshooting
 
@@ -357,7 +427,7 @@ CapsulePredictor/
 ├── capsulePredictor_selftest.m      # quick / phantom / patient self-test
 ├── CHANGELOG.md  CITATION.cff  .zenodo.json  DISCLAIMER.md  LICENSE
 ├── reference_data/
-│   ├── models/                      # compact models: pam, vta, efield, distance (.mat)
+│   ├── models/                      # compact models: pam, vta, efield, distance (published) + *_postop (StimFit-facing), SHA256SUMS
 │   └── FirminLilacHistogram.mat     # axon-diameter histogram (Firmin et al. 2014)
 ├── connectome/
 │   └── PLIC_Sahin2026/              # 20 segment .mat files (~10 MB), auto-copied into Lead-DBS's connectome folder
@@ -368,14 +438,14 @@ CapsulePredictor/
     ├── capsulePredictor.m           # public entry point (GUI)
     ├── env/capsule_version.m        # version string
     ├── predict_capsule.m            # model apply layer (marginalised GLME + 95 % CI)
+    ├── capsule_models.m, capsule_load.m, capsule_prob.m   # StimFit API (side-effect constraint)
     ├── extract_plic_activations.m   # ten-file OSS-DBS run -> diameter-weighted PAM features
     ├── extract_plic_activations_merged.m  # merged-pathway run -> per-segment features (default)
-    ├── features/                    # compute_feature_{pam,vta,efield,distance}.m, prepare_patient_context.m
+    ├── features/                    # compute_feature_{pam,vta,efield,distance,fastfield}.m, lattice + fastfield engines (fastfield_basis, fastfield_superpose), aggregators, prepare_patient_context.m
     ├── selftest/                    # phantom subject, test plan, background runner, GUI badge state
     ├── env/                         # pinned OSS-DBS environment, Lead-DBS compatibility check, provenance
     ├── helpers/                     # run_capsule_pipeline.m, stimtable_*.m, OSS-DBS option builders, PLIC merge helpers
-    ├── gui/                         # uifigure StimTable interface
-    └── stimfit/                     # StimFit-only helpers (not on the CapsulePredictor path)
+    └── gui/                         # uifigure StimTable interface
 ```
 
 ## Reporting issues

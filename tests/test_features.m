@@ -50,6 +50,60 @@ for a = 1:numel(fx.amplitudes_mA)
 end
 end
 
+function testLogfieldAggregationMatchesCapsPAM(tc)
+% aggregate_logfield == CapsPAM route2 LOGFIELD (mean log1p), fixture of the StimFit-facing model.
+fx = fixture(tc, 'logfield_postop');
+for a = 1:numel(fx.amplitudes_mA)
+    f = aggregate_logfield(fx.fiber_max_cstd, fx.amplitudes_mA(a), fx.reference_mA);
+    tc.verifyEqual(f, fx.expected_logfield_cstd(a, :), 'AbsTol', 1e-9);
+end
+end
+
+function testFastfieldBasisSuperposition(tc)
+% Synthetic StimFit library in tempdir: a regular 6^3 grid (no warp) and one template per
+% contact with a constant vector field (interpolation exact), fibres with nodes inside the
+% box, one node outside the box (ignored) and one fibre entirely outside (peak 0). The
+% engine must reproduce |sum_k (-pct_k/100) * template_k / simAmp| at every node, cache the
+% basis, and serve the second call from the cache.
+pat = fullfile(tc.TestData.tmp, 'sub-synthetic'); emodel = 'synthetic_emodel'; simAmp = 5; K = 4;
+lib = fullfile(pat, 'StimFit', 'native', emodel); mkdir(lib);
+[X, Y, Z] = ndgrid(0:5, 0:5, 0:5); grid_native = cat(4, X, Y, Z);                 % mm, 6x6x6x3
+save(fullfile(pat, 'StimFit', 'native', 'grid_native_left.mat'), 'grid_native');
+Ek = [100 0 0; 0 200 0; 0 0 300; 50 50 50];                                           % V/m per contact at 1 mA
+for k = 1:K
+    eg_4D = simAmp * cat(4, Ek(k, 1) * ones(6, 6, 6), Ek(k, 2) * ones(6, 6, 6), Ek(k, 3) * ones(6, 6, 6)); window = struct('Tdim', 6);
+    save(fullfile(lib, sprintf('c%02d_a%02d_efield_left.mat', k, simAmp * 10)), 'eg_4D', 'window');
+end
+segs = cell(10, 1); rs = RandStream('twister', 'Seed', 3);
+for s = 1:10
+    n = 100 * 2; fibs = [0.5 + 4 * rand(rs, n, 3), reshape(repmat(1:100, 2, 1), [], 1)];  % two nodes per fibre, inside the box
+    if s == 1, fibs(1:2, 1:3) = 50; end                                                   % fibre 1 of segment 1 entirely outside -> 0
+    if s == 2, fibs(3, 1:3) = -20; end                                                    % one node of fibre 2 outside -> ignored
+    segs{s} = fibs;
+end
+ctx = struct('side', 'left', 'sideTag', 'lh', 'numContacts', K, 'segs_native', {segs}, 'conductor', 'spm', ...
+    'cacheDir', fullfile(pat, 'cache'), 'stimfit', struct('emodel', emodel, 'simAmp_mA', simAmp));
+pct = [-33 -33 0 -34]; row = struct('Amplitude_mA', 2, 'c1', pct(1), 'c2', pct(2), 'c3', pct(3), 'c4', pct(4));
+[fm, info] = fastfield_reference_fiber_max(row, pat, ctx);
+expectedMag = norm((-pct / 100) * Ek);                                                 % constant everywhere inside the box
+tc.verifyEqual(size(fm), [10 100]);
+tc.verifyEqual(fm(1, 1), 0);                                                            % fibre outside the box
+tc.verifyEqual(fm(1, 2:end), expectedMag * ones(1, 99), 'RelTol', 1e-6);
+tc.verifyEqual(fm(2, :), expectedMag * ones(1, 100), 'RelTol', 1e-6);                   % one node outside is ignored
+tc.verifyEqual(fm(3:10, :), expectedMag * ones(8, 100), 'RelTol', 1e-6);
+tc.verifyFalse(info.cached); tc.verifyTrue(isfile(info.basisFile));
+[fm2, info2] = fastfield_reference_fiber_max(row, pat, ctx);
+tc.verifyTrue(info2.cached); tc.verifyEqual(fm2, fm);
+feat = aggregate_logfield(fm, 2, 1); tc.verifyEqual(feat(3), mean(log1p(2 * expectedMag) * ones(1, 100)), 'RelTol', 1e-6);
+% bipolar row: contact 1 cathodic, contact 2 anodic, IPG 0 -> E = E1 - E2
+rowB = struct('Amplitude_mA', 1, 'c1', -100, 'c2', 100, 'c3', 0, 'c4', 0);
+fmB = fastfield_reference_fiber_max(rowB, pat, ctx);
+tc.verifyEqual(fmB(3, 1), norm(Ek(1, :) - Ek(2, :)), 'RelTol', 1e-6);
+% missing library -> named error
+ctxM = ctx; ctxM.stimfit.emodel = 'does_not_exist';
+tc.verifyError(@() fastfield_reference_fiber_max(row, pat, ctxM), 'fastfield_reference_fiber_max:noLibrary');
+end
+
 function testDistanceMatchesCapsPAM(tc)
 fx = fixture(tc, 'distance');
 f = segment_min_distance(fx.segs_cstd, fx.centroid);

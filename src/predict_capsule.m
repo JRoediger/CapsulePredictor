@@ -86,8 +86,13 @@ etaHi = eta + q * se;
 use_marg = ~isempty(model.re_cov) && (~isfield(model, 'marginalizeRE') || logical(model.marginalizeRE));
 if use_marg
     P = model.re_cov;
-    assert(isequal(size(P), [2 2]), 're_cov must be 2x2 [(Intercept), cond]');
-    v = P(1,1) + 2*COND*P(1,2) + COND^2*P(2,2);
+    if isequal(size(P), [2 2])                 % (cond|hemID): pooled models, variance of b0 + b1*cond
+        v = P(1,1) + 2*COND*P(1,2) + COND^2*P(2,2);
+    elseif isscalar(P)                         % (1|hemID): postop-only models, intercept variance
+        v = P(1,1);
+    else
+        error('predict_capsule:reCov', 're_cov must be 2x2 [(Intercept), cond] or 1x1 [(Intercept)]');
+    end
     prob  = local_gh(eta,   v);
     ciLow = local_gh(etaLo, v);
     ciUp  = local_gh(etaHi, v);
@@ -143,14 +148,18 @@ function p = local_gh(eta, v)
 % E_b[ logistic(eta + b) ], b ~ N(0, v), by 40-node Gauss-Hermite quadrature.
 % Node/weight construction and summation order are identical to CapsPAM's
 % predict_core/marginalise_eta and run_looAnalysis/local_gh, so the result
-% is bit-identical to the paper's pipeline.
+% is bit-identical to the paper's pipeline. The nodes are computed once per
+% session (StimFit calls this inside its constraint, thousands of times).
+persistent x w
 n = 40;
-i = 1:n-1;
-a = sqrt(i / 2);
-J = diag(a, 1) + diag(a, -1);
-[V, D] = eig(J);
-[x, s] = sort(diag(D));
-w = (V(1, s) .^ 2)' * sqrt(pi);
+if isempty(x)
+    i = 1:n-1;
+    a = sqrt(i / 2);
+    J = diag(a, 1) + diag(a, -1);
+    [V, D] = eig(J);
+    [x, s] = sort(diag(D));
+    w = (V(1, s) .^ 2)' * sqrt(pi);
+end
 sd = sqrt(max(v, 0));
 p = zeros(size(eta));
 for k = 1:n

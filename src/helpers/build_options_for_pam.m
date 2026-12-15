@@ -1,8 +1,15 @@
 function options = build_options_for_pam(patientDir, varargin)
 % BUILD_OPTIONS_FOR_PAM  Headless options struct for OSS-DBS pPAM with PLIC_Sahin2026.
 %
-%   options = build_options_for_pam(patientDir)                  merged PLIC (default)
+%   options = build_options_for_pam(patientDir)                  merged PLIC, SPM conductor (defaults)
 %   options = build_options_for_pam(patientDir, 'Merged', false) ten separate segment files
+%   options = build_options_for_pam(patientDir, 'Conductor', 'homogeneous')
+%                                                                homogeneous ColeCole4 grey matter
+%
+% Conductor: 'spm' (default) uses the SPM tissue segmentation of the paper; 'homogeneous'
+% keeps ColeCole4 but sets every voxel to grey matter (options.forceGrayMatterOnly, applied
+% by the guarded path shadow capsule_homogeneous_override during the run). The homogeneous
+% conductor is the cohort-regeneration variant (Part C); it has no shipped model yet.
 %
 % Merged (default since 0.2.0): the ten PLIC segments of one hemisphere are passed to
 % OSS-DBS as ONE pathway (create_merged_tract_connectome.m), so each diameter sample runs
@@ -21,8 +28,10 @@ function options = build_options_for_pam(patientDir, varargin)
 % Output
 %   options    - ready to pass to ea_genvat_butenko(S, options).
 
-ip = inputParser; ip.addParameter('Merged', true, @islogical); ip.parse(varargin{:});
-merged = ip.Results.Merged;
+ip = inputParser; ip.addParameter('Merged', true, @islogical);
+ip.addParameter('Conductor', 'spm', @(x) ischar(x) && any(strcmpi(x, {'spm', 'homogeneous'})));
+ip.parse(varargin{:});
+merged = ip.Results.Merged; conductor = lower(ip.Results.Conductor);
 SEG_ROMANS = {'I','II','III','IV','V','VI','VII','VIII','IX','X'};
 MERGED_CFG = 'full_merged';
 
@@ -92,4 +101,10 @@ vs.butenko_AdaptiveRef             = 0;
 vs.butenko_adaptive_ethresh        = 0;
 
 options.prefs.machine.vatsettings  = vs;
+
+options.conductor = conductor;
+options.forceGrayMatterOnly = strcmp(conductor, 'homogeneous');
+if options.forceGrayMatterOnly
+    capsule_homogeneous_override('check');   % fail early if Lead-DBS's ea_segment_MRI.m changed
+end
 end

@@ -4,9 +4,49 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [Unreleased] – towards 1.1.0
+
+Integration with StimFit v2: one E-field library per patient, CapsulePredictor
+hosts every model option and StimFit selects a model by name
+(`F:\IC-PAM\STIMFIT_INTEGRATION_PLAN.md`, decisions of 2026-10-29).
+Installation self-test without patient data.
 
 ### Added
+- Model registry (`stimtable_featuresets`): a registry key is the StimTable
+  `FeatureSet` value and the model file name; every entry declares its
+  family, conductor, representation and training cohort. The four published
+  keys are unchanged and remain the default.
+- Three StimFit-facing models, trained postop-only on the fastfield
+  representation (CapsPAM `scripts/main/export_models_stimfit_postop.m`):
+  `vta_postop`, `efield_postop`, `logfield_postop`
+  (`reference_data/models/`, `SHA256SUMS`).
+- Fastfield feature engine (`fastfield_reference_fiber_max`,
+  `compute_feature_fastfield`): per-fibre peak fields superposed from the
+  patient's StimFit E-field library (per-contact templates on the warped
+  StimFit grid), basis cached per hemisphere, seconds per row for any
+  contact configuration; no OSS-DBS run. `aggregate_logfield` for the
+  log-field family. `stimfit_library_paths` locates the library.
+- Conductor option `homogeneous` (ColeCole4 grey matter everywhere) for the
+  simulation engines via a guarded path shadow of `ea_segment_MRI`
+  (`capsule_homogeneous_override`); no model uses it yet.
+- Self-test: registry-driven end-to-end rows; at the patient level, with a
+  StimFit-facing model requested and a StimFit library present, a
+  `superposition` check (basis against a direct solve of a fractionated
+  configuration in the same representation, peak ratio within 3 %,
+  |dp| <= 0.02); unit tests for the log-field aggregation and a
+  synthetic-library superposition test.
+- StimFit API (`capsule_models`, `capsule_load`, `capsule_prob`): StimFit's
+  side-effect constraint. `capsule_load` prepares one model and hemisphere
+  as plain data (model, warped PLIC, fastfield basis from the library given
+  by StimFit or found in the patient folder); `capsule_prob` returns the
+  marginal probability for contact currents, one setting or a matrix of
+  settings, in the GUI's own functions. Self-test check `stimfit_api` (API
+  and GUI agree bit for bit; time per evaluation); unit tests
+  `tests/test_capsule_api.m` on synthetic libraries.
+- Shared fastfield core (`fastfield_basis`, `fastfield_superpose`,
+  `aggregate_feature`): basis with the nodes outside the library dropped
+  (exact), one interpolant triangulation per finite mask, vectorised
+  superposition; the basis key also hashes the fibre nodes.
 - Installation self-test without patient data: `capsulePredictor_selftest('full')` builds a synthetic
   Lead-DBS subject from Lead-DBS's own MNI template on the user's machine (`capsule_phantom_subject`;
   deformed native space incl. non-linear deformation in the target region, matching ANTs transforms,
@@ -22,11 +62,29 @@ follow [Semantic Versioning](https://semver.org/).
   workstation (Windows 11, MATLAB R2024a, Lead-DBS 89ff5606c, env 0.2.0). A second workstation
   (Linux, R2024b) reproduces every row within 0.0065, so all 16 rows grade as perfect there.
 
+### Changed
+- `stimfit_library_paths` finds the library in StimFit's current layout
+  (`StimFit/cache/<model id>/native/`) before the legacy one, and takes the
+  contact count from the files when none is given.
+- Models without an OSS-DBS run (fastfield, distance) get a light patient
+  context: no OSS-DBS options, environment check or connectome install.
+- `predict_capsule` computes its Gauss-Hermite nodes once per session, and
+  accepts an intercept-only random-effects block (1x1 `re_cov`, the
+  postop-only models) besides the paper's 2x2 block.
+- `run_capsule_pipeline` takes the conductor from the model's registry
+  entry; the optional StimTable column `Conductor` still overrides it for
+  the published SPM models (experimental runs).
+
 ### Removed
+- `src/stimfit/` (capsule surrogate, reduced and merged-full PAM option
+  builders, StimSets batch, `predict_capsule_reduced`, python helper) and the
+  legacy 1.x calling form of `run_capsule_pipeline`: StimFit uses the API
+  above instead.
 - The reference-patient expectations (`tests/selftest_expected/reco_0a2a78a8dc95.json`) and the
   code that looked them up by reconstruction hash: the phantom now provides the end-to-end
   reference on every machine. `capsulePredictor_selftest('full', patientDir)` still runs on any
-  subject folder and checks invariants.
+  subject folder and checks invariants. The rows of the StimFit-facing models in that file go with
+  it: those models are covered by the golden rows in their model files and the data-free unit tests.
 
 ### Fixed
 - The merged PLIC connectome file is written under a temporary name and renamed, so a second MATLAB
