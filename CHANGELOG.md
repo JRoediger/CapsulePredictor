@@ -18,6 +18,9 @@ follow [Semantic Versioning](https://semver.org/).
   environment), runs it in a background MATLAB process while the GUI stays usable, shows progress with
   an estimate of the time left, and keeps a self-test badge (passed / imperfect fit / failed / not run)
   in the status bar.
+- The phantom references (`tests/selftest_expected/phantom_v1.json`) were frozen on the validation
+  workstation (Windows 11, MATLAB R2024a, Lead-DBS 89ff5606c, env 0.2.0). A second workstation
+  (Linux, R2024b) reproduces every row within 0.0065, so all 16 rows grade as perfect there.
 
 ### Removed
 - The reference-patient expectations (`tests/selftest_expected/reco_0a2a78a8dc95.json`) and the
