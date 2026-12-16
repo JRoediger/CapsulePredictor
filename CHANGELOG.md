@@ -4,11 +4,13 @@ All notable changes to CapsulePredictor are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] – towards 1.1.0
+## [Unreleased]
+
+## [1.1.0] – 2026-12-16
 
 Integration with StimFit v2: one E-field library per patient, CapsulePredictor
-hosts every model option and StimFit selects a model by name
-(`F:\IC-PAM\STIMFIT_INTEGRATION_PLAN.md`, decisions of 2026-10-29).
+hosts every model option and StimFit selects a model by name (decisions
+of 2026-10-29).
 Installation self-test without patient data.
 
 ### Added
@@ -87,6 +89,12 @@ Installation self-test without patient data.
   32.7 % / 0.956, E-field 34.1 % / 0.971, log E-field 31.0 % / 0.972.
 - StimFit's default side-effect model (`capsule_models`) is `efield_postop`,
   the highest COD after the retraining (was `logfield_postop`).
+- `*_postop` rows record the StimFit library that supplied their fields in
+  the StimTable's `EnvVersion` column (model id or legacy layout, date of the
+  newest template) instead of "n/a (no simulation)".
+- `capsule_load` (StimFit's entry point) runs the same library check as the
+  GUI path and refuses a mismatched library with `capsule_load:libraryMismatch`;
+  `M.libraryCheck` holds the distances.
 - Fibre basis cache format v3 (template maxima and side stamps recorded):
   existing `fastfield_basis_*.mat` files are rebuilt once, about half a minute
   per hemisphere; the features are unchanged.
@@ -109,6 +117,10 @@ Installation self-test without patient data.
   it: those models are covered by the golden rows in their model files and the data-free unit tests.
 
 ### Fixed
+- Windows: Lead-DBS is no longer reported as locally modified (`+dirty`,
+  `leaddbs_clean` warning) when the only differences are line endings, e.g.
+  when a git without Git for Windows' configuration (NEURON's) comes first on
+  the PATH.
 - The merged PLIC connectome file is written under a temporary name and renamed, so a second MATLAB
   process never reads it half-written.
 
