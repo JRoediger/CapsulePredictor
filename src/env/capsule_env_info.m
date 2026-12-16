@@ -93,7 +93,10 @@ if exist('ea_getearoot', 'file') == 2
     [s, out] = system(sprintf('git -C "%s" rev-parse HEAD', root));
     if s == 0 && numel(strtrim(out)) == 40
         commit = strtrim(out);
-        [s, out] = system(sprintf('git -C "%s" status --porcelain --untracked-files=no', root));
+        % Windows: line endings only (CRLF checkout, LF index) are not local changes; a git without
+        % Git for Windows' system config (e.g. NEURON's MSYS git first on PATH) would report every file.
+        crlf = ''; if ispc, crlf = '-c core.autocrlf=true '; end
+        [s, out] = system(sprintf('git %s-C "%s" status --porcelain --untracked-files=no', crlf, root));
         if s == 0
             lines = strsplit(strtrim(out), newline);
             info.leaddbs_dirty = numel(lines(~cellfun(@isempty, lines)));

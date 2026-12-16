@@ -142,6 +142,19 @@ M = capsule_load('logfield_postop', pat, 'left');
 tc.verifyError(@() capsule_prob(M, ones(4, 1)), 'capsule_prob:size');
 end
 
+function testLibraryCheckAgainstReconstruction(tc)
+% Without a reconstruction only the side stamps are checked (the synthetic libraries here carry
+% none); with one whose contacts are far from the templates' field maxima, the library is refused.
+pat = make_patient(tc, 'recocheck', 8, 'legacy', 1);
+M = capsule_load('logfield_postop', pat, 'left');
+tc.verifyTrue(M.libraryCheck.ok);
+tc.verifyEqual(M.libraryCheck.coords, '');
+mkdir(fullfile(pat, 'reconstruction'));
+reco.scrf.coords_mm = {[], 100 + [zeros(8, 2), (1:8)' * 1.5]};      % left lead 100 mm away from the grid
+save(fullfile(pat, 'reconstruction', 'sub-x_desc-reconstruction.mat'), 'reco');
+tc.verifyError(@() capsule_load('logfield_postop', pat, 'left'), 'capsule_load:libraryMismatch');
+end
+
 function testLeadTypeWarning(tc)
 pat = make_patient(tc, 'k4', 4, 'legacy', 1);
 tc.verifyWarning(@() capsule_load('logfield_postop', pat, 'left'), 'capsule_load:leadType');

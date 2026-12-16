@@ -129,6 +129,11 @@ assert(numel(feat) == 10 && ~any(isinf(feat)), ...
     func2str(fs.engine), numel(feat));
 
 info            = stimtable_provenance(fs.key, modelFile, envPath, ossRunFolder, featMin, modelHash);
+if strcmp(fs.representation, 'fastfield')
+    % *_postop rows run no simulation of their own: EnvVersion names the StimFit library that
+    % supplied the fields (model id or legacy layout, date of its newest template).
+    info.EnvVersion = local_library_stamp(patientDir, side, conductor, ctx);
+end
 info.featureSet = fs.key;
 info.stimLabel  = stimLabel;
 info.modelFile  = modelFile;
@@ -158,6 +163,21 @@ fprintf('   [3/3] Marginalised GLME prediction + 95%% CI...\n');
 % StimTable (decision 28 Oct: keep the table simple).
 [prob, ciLow, ciUp, pinfo] = predict_capsule(feat, amp, model);
 info.predict = pinfo;
+end
+
+
+function s = local_library_stamp(patientDir, side, conductor, ctx)
+% 'StimFit library <model id | legacy layout>, <yyyy-mm-dd>' for the StimTable's EnvVersion column.
+s = "StimFit library (unknown)";
+try
+    opts = struct(); if isfield(ctx, 'stimfit'), opts = ctx.stimfit; end
+    L = stimfit_library_paths(patientDir, side, conductor, ctx.numContacts, opts);
+    t = 0;
+    for k = 1:numel(L.templateFiles), d = dir(L.templateFiles{k}); if isscalar(d), t = max(t, d.datenum); end, end
+    id = L.modelId; if isempty(id), id = 'legacy layout'; end
+    s = string(sprintf('StimFit library %s, %s', id, datestr(t, 'yyyy-mm-dd')));
+catch
+end
 end
 
 

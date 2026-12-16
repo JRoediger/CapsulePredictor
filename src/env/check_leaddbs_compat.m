@@ -238,7 +238,8 @@ if s == 0 && numel(strtrim(out)) == 40
 else
     return
 end
-[s, out] = system(sprintf('git -C "%s" status --porcelain --untracked-files=no', root));
+crlf = ''; if ispc, crlf = '-c core.autocrlf=true '; end   % CRLF-only differences are not local changes
+[s, out] = system(sprintf('git %s-C "%s" status --porcelain --untracked-files=no', crlf, root));
 if s == 0
     lines = strsplit(strtrim(out), newline);
     dirty = numel(lines(~cellfun(@isempty, lines)));

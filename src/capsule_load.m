@@ -26,6 +26,10 @@ function M = capsule_load(key, patientDir, side, library, varargin)
 % library or the fibre nodes change). No OSS-DBS, no Lead-DBS options; Lead-DBS's normalisation
 % functions only when the PLIC warp is not cached yet.
 %
+% A library whose StimFit side stamps name another patient or side, or whose template maxima lie more
+% than 0.5 mm from the contacts of the patient's current reconstruction, raises
+% capsule_load:libraryMismatch (fastfield_library_check; M.libraryCheck holds the distances).
+%
 % The models were trained on 8-contact directional leads; another contact count gives the
 % warning capsule_load:leadType.
 %
@@ -84,10 +88,20 @@ else
     B = fastfield_basis(L, segs, 'CacheFile', cacheFile);
 end
 
+% library check (fastfield_library_check), as on the GUI path: StimFit's side stamps and, with a
+% reconstruction in the patient folder, every template's field maximum within 0.5 mm of its own contact
+chkCtx = struct('side', side, 'sideIdx', 1 + strcmp(side, 'left'), 'reco', []);
+rf = dir(fullfile(patientDir, 'reconstruction', '*_desc-reconstruction.mat'));
+if ~isempty(rf), r = load(fullfile(rf(1).folder, rf(1).name), 'reco'); chkCtx.reco = r.reco; end
+chk = fastfield_library_check(B, chkCtx, patientDir);
+if ~chk.ok
+    error('capsule_load:libraryMismatch', '%s', chk.message);
+end
+
 M = struct('key', key, 'family', fs.family, 'label', fs.label, 'side', side, 'numContacts', K, ...
     'model', model, 'modelFile', modelFile, 'modelSha256', local_sha256(modelFile), ...
     'basis', rmfield(B, {'file', 'cached', 'runtime_s'}), 'basisKey', B.key, 'basisFile', B.file, ...
-    'library', L, 'reference_mA', 1.0, 'version', capsule_version());
+    'library', L, 'libraryCheck', chk, 'reference_mA', 1.0, 'version', capsule_version());
 end
 
 
